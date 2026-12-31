@@ -18,6 +18,9 @@ import sys
 from datetime import datetime, timezone
 from typing import Any
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from publish_snapshot_journey_figures import figures_problem  # noqa: E402
+
 EXPORTER_VERSION = "0.1.0"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_FIXTURES = os.path.join(REPO, "www", "content", "fixtures")
@@ -860,22 +863,6 @@ ABSENT_JOURNEY = {
     "tape_date": None,
 }
 
-JOURNEY_NUMBERS = (
-    "start_weight_lbs",
-    "goal_weight_lbs",
-    "current_weight_lbs",
-    "lost_lbs",
-    "remaining_lbs",
-    "progress_pct",
-    "weighin_count",
-    "weekly_rate_lbs",
-    "weekly_rate_ci_low",
-    "weekly_rate_ci_high",
-    "weighin_span_days",
-    "days_to_goal",
-    "day_n",
-    "silent_days",
-)
 # The body beside the weight (#5583): every field nullable, every number a number when present.
 JOURNEY_COMPOSITION_NUMBERS = (
     "days_before_start",
@@ -917,6 +904,12 @@ def _age_keys(o: Any, path: str = "journey") -> list[str]:
     if isinstance(o, list):
         return [x for i, v in enumerate(o) for x in _age_keys(v, f"{path}[{i}]")]
     return []
+
+
+def validate_journey_figures(journey: dict) -> None:
+    """The weight figures (#6724, publish_snapshot_journey_figures.py: which of them the platform may withhold)."""
+    if bad := figures_problem(journey, ISO_DAY):
+        raise SchemaError(f"journey.json: {bad}")
 
 
 def validate_journey_body(journey: dict) -> None:
@@ -971,9 +964,6 @@ def validate_journey_body(journey: dict) -> None:
             raise SchemaError(f"journey.json: heart_series.{key} needs a list of dated days")
     if journey.get("tape_date") is not None and not ISO_DAY.match(str(journey["tape_date"])):
         raise SchemaError("journey.json: tape_date must be a day or null")
-
-
-JOURNEY_DAYS = ("start_date", "last_weighin_date", "projected_goal_date", "projected_goal_date_earliest", "projected_goal_date_latest")
 
 
 def journey_rungs(days: list[dict], start_weight: float, goal_weight: float, start_date: str) -> list[dict]:
@@ -1127,13 +1117,7 @@ def validate_data_files(data_files: dict, public: dict[str, list[dict]]) -> None
         if journey.get("state") not in ("ok", "stale", "absent"):
             raise SchemaError("journey.json: state must be ok, stale or absent")
         if journey.get("state") != "absent":
-            for k in JOURNEY_NUMBERS:
-                v = journey.get(k)
-                if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-                    raise SchemaError(f"journey.json: {k} must be a number")
-            for k in JOURNEY_DAYS:
-                if not ISO_DAY.match(str(journey.get(k) or "")):
-                    raise SchemaError(f"journey.json: {k} must be a day")
+            validate_journey_figures(journey)
             for r in journey.get("rungs") or []:
                 if not isinstance(r.get("lb"), (int, float)) or (r.get("date") is not None and not ISO_DAY.match(str(r["date"]))):
                     raise SchemaError(f"journey.json: bad rung {r!r}")

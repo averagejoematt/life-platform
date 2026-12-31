@@ -12,7 +12,7 @@ import Base from "../../../layouts/Base.astro";
 import Connected from "../../../components/Connected.astro";
 import Provenance from "../../../components/Provenance.astro";
 import Quote from "../../../components/Quote.astro";
-import { heartChart, heartWeeks, journeyCaption, journeyChart, ladderRows, ordinal, paceBar, rungChapters, visceralBand } from "../../../lib/journey.js";
+import { heartChart, heartWeeks, journeyCaption, journeyChart, ladderRows, nearForecast, ordinal, paceBar, projectionWords, rungChapters, visceralBand } from "../../../lib/journey.js";
 import { callOutcome, chapterMeta, clip, dayInWords, num } from "../../../lib/format.js";
 import { offsetWords, referenceFigure, spanWords } from "../../../lib/phenoage.js";
 import { loadAll, loadJourney, loadSeries } from "../../../lib/snapshot.js";
@@ -38,10 +38,7 @@ const svg = initial ? journeyChart({ ...initial, aria }) : null;
 const caption = initial ? journeyCaption(initial) : null;
 const silent = ok && J.silent_days > 7;
 const distance = ok ? J.start_weight_lbs - J.goal_weight_lbs : null;
-// The wire names its frames ("tomorrow morning", "in 7 days"); the horizon is the stable key.
-const fc = (h: number) => (J.forecasts || []).find((f) => Number(f.horizon_days) === h) || null;
-const tomorrow = fc(1);
-const week = fc(7);
+const near = ok ? nearForecast(J) : null;
 const weightCalls = all.byType.prediction.filter((p) => p.metric_id === J.metric_id && p.status !== "observation");
 // Owner rulings 2026-11-03: a verdict under classification review is not a checked call.
 const right = verified(weightCalls, "confirmed").length;
@@ -52,6 +49,7 @@ const unchecked = weightCalls.filter((p) => ["expired", "inconclusive"].includes
 const ci = ok && J.projection_confidence != null ? `${Math.round(Number(J.projection_confidence) * 100)}%` : "the published";
 // ── layers 2–3 (#5583)
 const pace = ok ? paceBar(J) : null;
+const goal = ok ? projectionWords(J) : null;
 const ladder = ok ? ladderRows(J.rungs || [], J.current_weight_lbs) : [];
 const rungWeeks = ok ? rungChapters(J.rungs || [], all.byType.chapter) : [];
 const C = ok ? J.composition || null : null;
@@ -111,7 +109,7 @@ const headline = ok
   : "The journey";
 ---
 
-<Base title="The journey" top="data" description={ok ? `${num(J.lost_lbs, 1)} lb down since ${dayInWords(J.start_date)}; ${num(J.remaining_lbs, 1)} to go at ${num(J.weekly_rate_lbs, 2)} lb a week.` : "The weight-loss journey, from the first weigh-in."}>
+<Base title="The journey" top="data" description={ok ? `${num(J.lost_lbs, 1)} lb down since ${dayInWords(J.start_date)}; ${num(J.remaining_lbs, 1)} to go${pace ? ` at ${num(J.weekly_rate_lbs, 2)} lb a week` : ""}.` : "The weight-loss journey, from the first weigh-in."}>
   <section class="section" style="padding-bottom:24px">
     <div class="wrap" style="display:flex;flex-direction:column;gap:14px">
       <div class="row"><span class="label">Fig. 1 — the journey, from the first weigh-in{ok ? ` · day ${J.day_n} · ${J.weighin_count} weigh-ins` : ""}</span><Provenance object={provenance} /></div>
@@ -144,21 +142,19 @@ const headline = ok
           </div>
           <div>
             <span class="label">A week</span>
-            <span class="v num">
-              {num(J.weekly_rate_lbs, 2)} <small>lb</small>
-            </span>
+            <span class="v num">{pace ? <>{num(J.weekly_rate_lbs, 2)} <small>lb</small></> : "—"}</span>
             <span class="muted" style="font-size:13px">
-              {ci} interval {num(J.weekly_rate_ci_low, 2)} to {num(J.weekly_rate_ci_high, 2)} over the last {J.weighin_span_days} days{J.rate_provisional ? " · provisional" : ""}
+              {pace
+                ? `${ci} interval ${num(J.weekly_rate_ci_low, 2)} to ${num(J.weekly_rate_ci_high, 2)} over ${J.weighin_span_days} days of weigh-ins${J.rate_provisional ? " · provisional" : ""}`
+                : "not enough recent weigh-ins for a pace"}
             </span>
           </div>
           <div>
             <span class="label">At this pace</span>
             <span class="v num" style="font-size:30px">
-              {dayInWords(J.projected_goal_date)}
+              {goal.date || "No date yet"}
             </span>
-            <span class="muted" style="font-size:13px">
-              {num(J.goal_weight_lbs, 0)} lb if the pace holds · range {dayInWords(J.projected_goal_date_earliest, { short: true })} to {dayInWords(J.projected_goal_date_latest)} · {J.days_to_goal} days
-            </span>
+            <span class="muted" style="font-size:13px">{goal.note}</span>
           </div>
         </div>
         <p class="muted" style="font-size:13px;margin-top:10px">
@@ -201,7 +197,7 @@ const headline = ok
               <div class="toolgroup">
                 <span class="label">Show</span>
                 <button type="button" class="tog" data-show="mean" aria-pressed="true">7-day mean</button>
-                <button type="button" class="tog" data-show="projection" aria-pressed="true">projection</button>
+                {J.projected_goal_date_latest && <button type="button" class="tog" data-show="projection" aria-pressed="true">projection</button>}
                 <button type="button" class="tog" data-show="rungs" aria-pressed="true">milestones</button>
                 <button type="button" class="tog" data-show="chapters" aria-pressed="false">chapters</button>
                 <button type="button" class="tog" data-show="events" aria-pressed="true">device changes</button>
@@ -218,12 +214,13 @@ const headline = ok
   }
 
   {
-    ok && pace && (
+    ok && (
       <section class="section hair">
         <div class="wrap grid cols2" style="gap:56px;align-items:start">
           <div style="display:flex;flex-direction:column;gap:12px">
             <h2>The pace</h2>
-            <p class="muted" style="font-size:14px;max-width:62ch">
+            {!pace && <p class="muted" style="font-size:14px;max-width:62ch">There are not enough recent weigh-ins to give a pace, so none is shown.</p>}
+            {pace && <><p class="muted" style="font-size:14px;max-width:62ch">
               The platform publishes one rate: the least-squares slope of the weigh-ins over the last {J.weighin_span_days} days, with a moving-block-bootstrap {ci} interval. It publishes no slope over any other window, so none is drawn here.
             </p>
             <div class="pace">
@@ -239,7 +236,7 @@ const headline = ok
               {pace.excludesZero
                 ? `The interval does not reach zero, so the ${pace.losing ? "loss" : "gain"} is established at this pace, not just a noisy week.`
                 : "The interval still reaches zero, so the direction is not established yet."}
-            </p>
+            </p></>}
           </div>
           <div style="display:flex;flex-direction:column;gap:12px">
             <h2>The milestones</h2>
@@ -268,28 +265,31 @@ const headline = ok
           <div style="display:flex;flex-direction:column;gap:14px">
             <h2>Where this is heading</h2>
             <p class="dek" style="font-size:19px;color:var(--ink)">
-              If the last {J.weighin_span_days} days' pace holds, {num(J.goal_weight_lbs, 0)} lb lands on {dayInWords(J.projected_goal_date)}; at the ends of the rate's {ci} interval, between{" "}
-              {dayInWords(J.projected_goal_date_earliest, { short: true })} and {dayInWords(J.projected_goal_date_latest)}.
+              {goal.date ? <>If the last {J.weighin_span_days} days' pace holds, {num(J.goal_weight_lbs, 0)} lb lands on {goal.date}; at the ends of the rate's {ci} interval,{" "}
+              {J.projected_goal_date_latest
+                ? `between ${dayInWords(J.projected_goal_date_earliest, { short: true })} and ${dayInWords(J.projected_goal_date_latest)}.`
+                : `${dayInWords(J.projected_goal_date_earliest, { short: true })} at the earliest, with no latest date.`}</> : `No goal date is given: ${goal.note}.`}
             </p>
-            <p class="muted" style="font-size:13px;max-width:70ch" data-projection-kind>
+            {goal.date && <p class="muted" style="font-size:13px;max-width:70ch" data-projection-kind>
               That date is an extrapolation, not a forecast: the published rate carried forward in a straight line to the goal. It assumes the pace holds for{" "}
               {J.days_to_goal} days, and nothing grades it.
-            </p>
+            </p>}
             <p class="label" style="margin-top:6px">The short-term forecast · a different model</p>
             <div class="rows">
               <span>
                 <span>Tomorrow's weigh-in, expected</span>
-                <span class="mono wraps">{tomorrow ? `${num(tomorrow.point, 1)} lb · 80% range ${num(tomorrow.lo, 1)} to ${num(tomorrow.hi, 1)}` : "not served"}</span>
+                <span class="mono wraps">{near.tomorrow}</span>
               </span>
               <span>
                 <span>In a week</span>
-                <span class="mono wraps">{week ? `${num(week.point, 1)} lb · 80% range ${num(week.lo, 1)} to ${num(week.hi, 1)}` : "not served"}</span>
+                <span class="mono wraps">{near.week}</span>
               </span>
               <span>
                 <span>Forecast model</span>
                 <span class="mono">{J.forecast_model || "—"}</span>
               </span>
             </div>
+            {near.note && <p class="muted" style="font-size:13px;max-width:70ch">{near.note}</p>}
             <p class="muted" style="font-size:13px;max-width:70ch">
               These two come from the platform's exponentially weighted moving average of the weigh-ins, not from the rate above, and reach no further than a week.{" "}
               {J.coverage && J.coverage.n_resolved

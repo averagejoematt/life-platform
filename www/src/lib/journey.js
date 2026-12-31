@@ -5,7 +5,7 @@
 // redraws. Nothing is computed here that the platform did not publish: the rate, the interval, the
 // projected dates and the rungs come from journey.json; this module only places them on a time axis.
 import { eraMean, esc, pointLabel, svgChart } from "./chart.js";
-import { dayInWords } from "./format.js";
+import { dayInWords, num } from "./format.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_MS = 86400000;
@@ -196,7 +196,7 @@ export function journeyChart(o) {
 export function journeyCaption(o) {
   const days = windowDays(o.days, o.range);
   const n = days.filter((d) => d.value != null && !d.gap).length;
-  const wedge = o.show.projection && o.frame === "distance" && !o.range && o.journey;
+  const wedge = o.show.projection && o.frame === "distance" && !o.range && o.journey && o.journey.projected_goal_date_latest;
   const parts = [
     `${n} weigh-ins${o.range ? " in the window" : ` since ${dayInWords(days[0] ? days[0].date : o.journey.start_date)}`}`,
     `the dots are mornings on the scale${o.show.mean ? ", the cobalt line the 7-day mean" : ""}`,
@@ -211,8 +211,30 @@ export function journeyCaption(o) {
 // slope is computed — owner requirement A); the ladder reads the published rungs; the heart captions are
 // plain means of the readings the chart shows, said as such on the page.
 
-/** The pace bar: the published weekly rate and its interval (at the served projection_confidence) as percentages of one shared scale. */
+/** The goal date and the line under it. The platform gives no date while the recent weigh-ins span under 21 days or the weight is
+ * not falling (#6724); the range's far end can be open. */
+export function projectionWords(J) {
+  if (!J.projected_goal_date) return { date: null, note: "a date needs a falling weight and recent weigh-ins that span at least 21 days" };
+  const early = dayInWords(J.projected_goal_date_earliest, { short: true });
+  const range = J.projected_goal_date_latest ? `range ${early} to ${dayInWords(J.projected_goal_date_latest)}` : `${early} at the earliest, no latest date`;
+  return { date: dayInWords(J.projected_goal_date), note: `${Math.round(J.goal_weight_lbs)} lb if the pace holds · ${range} · ${J.days_to_goal} days` };
+}
+
+/** The day-ahead and week-ahead weight forecasts. Their ranges assume a reading from the day before, so past a week of silence
+ * (the page's own "stale" line) they are not shown: "tomorrow's weigh-in" from an 11-day-old reading was exact and unfounded. */
+export function nearForecast(J) {
+  const stale = J.silent_days > 7;
+  const words = (h) => {
+    const f = (J.forecasts || []).find((x) => Number(x.horizon_days) === h);
+    return !f ? "not served" : stale ? "not shown" : `${num(f.point, 1)} lb · 80% range ${num(f.lo, 1)} to ${num(f.hi, 1)}`;
+  };
+  return { tomorrow: words(1), week: words(7), note: stale ? `Not shown: the last weigh-in was ${dayInWords(J.last_weighin_date)}, too long ago for a forecast of the next one.` : null };
+}
+
+/** The pace bar: the published weekly rate and its interval (at the served projection_confidence) as percentages of one shared scale.
+ * null when the platform gives no interval (#6724). */
 export function paceBar(J) {
+  if (J.weekly_rate_lbs == null || J.weekly_rate_ci_low == null || J.weekly_rate_ci_high == null) return null;
   const rate = Number(J.weekly_rate_lbs);
   const a = Math.abs(Number(J.weekly_rate_ci_low));
   const b = Math.abs(Number(J.weekly_rate_ci_high));

@@ -114,3 +114,20 @@ def test_chapter_agreement_passes_one_name_and_reds_every_planted_mismatch(tmp_p
         if not any(expect in line for line in got):
             missed.append(f"{name}: expected {expect!r}, got {got}")
     assert not missed, "\n".join(missed)
+
+
+def _spanning(root, card):
+    page = "program week 27 December 2026 to 2 January 2027"
+    chapter = f'<section data-chapter="program-week-17" data-status="pending"><span data-ch-no>17</span><span data-ch-window>{page}</span></section>'
+    row = f'<a href="/story/program-week-17/" data-chapter="program-week-17" data-status="pending"><span data-ch-no>17</span><span data-ch-window>{card}</span></a>'
+    return chapter_agreement(_dist(root, **{"story__program-week-17__index.html": chapter, "story__index.html": STORY + row}))
+
+
+def test_a_program_week_that_spans_new_year_agrees_and_a_different_one_does_not(tmp_path):
+    """#6724: the card names both years, so the two pages agree; another week, or another year, is still refused."""
+    said = [m for m in _spanning(tmp_path / "a", "program week 27 Dec 2026 – 2 Jan 2027") if "ch-window" in m]
+    assert said == []
+    for i, card in enumerate(
+        ("program week 27 Dec 2025 – 2 Jan 2026", "program week 20 Dec 2026 – 26 Dec 2026", "program week 27 Dec – 2 Jan")
+    ):
+        assert any("ch-window" in m for m in _spanning(tmp_path / str(i), card)), card
