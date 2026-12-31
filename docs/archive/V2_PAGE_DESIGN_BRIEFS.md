@@ -606,11 +606,11 @@ every failure is data.
 **File**: `site/privacy/index.html`
 
 ### CEO Audit Findings
-- "My email is wrong — unless you can set up matt@averagejoematt.com in AWS and have it forward to awsdev@mattsusername.com"
+- "My email is wrong — unless you can set up SITE_CONTACT in AWS and have it forward to OPS_ALIAS"
 
 ### Required Changes
 
-**Option A** (preferred): Set up `matt@averagejoematt.com` as an email address via AWS SES or Route53 + email forwarding, then update the privacy page to use it.
+**Option A** (preferred): Set up `SITE_CONTACT` as an email address via AWS SES or Route53 + email forwarding, then update the privacy page to use it.
 
 **Option B** (quick fix): Update the email on the privacy page to Matthew's correct contact email.
 

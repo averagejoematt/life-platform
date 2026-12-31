@@ -351,7 +351,7 @@ QS = ["Did you take the rest day Max suggested?", "What did Sunday's 8-mile walk
 
 INLINE = """Mostly yes.
 
-On Mon, Oct 5, 2026 at 9:00 AM The Measured Life <lifeplatform@mattsusername.com> wrote:
+On Mon, Oct 5, 2026 at 9:00 AM The Measured Life <owner-mail@example.invalid> wrote:
 > A few quick ones for Week 5.
 >
 > Q1: Did you take the rest day Max suggested?

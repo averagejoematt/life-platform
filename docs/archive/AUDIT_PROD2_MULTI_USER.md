@@ -72,7 +72,7 @@ USER_ID = os.environ["USER_ID"]  # No default — must be set
 ## Category 3: SES Email Addresses (7 email Lambdas)
 
 **Hardcoded locations (need to verify in email Lambda source):**
-- Sender: `life-platform@mattsusername.com` or similar
+- Sender: `OWNER_MAIL_ALIAS` or similar
 - Recipient: Matthew's personal email
 - SES domain: `mattsusername.com`
 

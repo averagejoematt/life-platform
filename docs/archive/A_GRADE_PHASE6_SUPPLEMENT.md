@@ -296,7 +296,7 @@ Create `docs/OPERATOR_GUIDE.md`:
 
 - Platform builder: Matthew Walker
 - AWS account: 205930651321 (us-west-2)
-- Alert SNS topic: life-platform-alerts → awsdev@mattsusername.com
+- Alert SNS topic: life-platform-alerts → OPS_ALIAS
 ```
 
 **Cost impact:** $0 (documentation only)

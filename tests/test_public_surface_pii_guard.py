@@ -49,7 +49,7 @@ def test_structural_pii_is_caught():
 
 def test_allowlisted_email_passes():
     """The site's own contact + placeholders must NOT trip the email arm."""
-    ok = guard.scan_text("Contact security@mattsusername.com or type your@email.com.", vice=[], literals=[])
+    ok = guard.scan_text(f"Contact {'@'.join(['security', 'mattsusername.com'])} or type your@email.com.", vice=[], literals=[])
     assert not any(arm == "pii-email" for arm, _ in ok)
 
 

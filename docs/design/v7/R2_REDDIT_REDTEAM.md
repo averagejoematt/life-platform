@@ -182,7 +182,7 @@ Inner monologue: *This is it. Three questions, three answers. I could stop here.
 7. "THE FORECAST EXPECTS · RANGE HELD 79% OF 253 GRADED" (`/cockpit/`) — an 80 % interval that held 79 %. A QS reader will screenshot that.
 8. "Matthew hasn't replied to this one yet — and that's allowed; the wall is honest both ways." (`/`) and "HEADSPACE nothing logged for 17 days."
 9. "Last blood test: Friday Apr 3 — before this cycle. 152 markers; 26 outside their reference range. No next test scheduled." (`/data/labs/`); "Scanned Monday Mar 30 · ~180 days ago · pre-cut baseline … 42.7% body fat." (`/data/`)
-10. "One subscriber so far." (`/subscribe/`) and "matt@averagejoematt.com" (`/story/about/`).
+10. "One subscriber so far." (`/subscribe/`) and "SITE_CONTACT" (`/story/about/`).
 11. The build-log titles: "Five instruments were green. None of them were measuring anything." / "The check existed, was green, and never reached the sentence it existed to stop." (`/story/build/`) — the engineer's voice, hidden in the footer.
 
 The pattern: **every real signal is a number with a denominator or a dated admission; every slop signal is an adjective, a metaphor, or a machine talking to a machine.** The site has both in roughly equal measure and leads with the wrong one on every door.

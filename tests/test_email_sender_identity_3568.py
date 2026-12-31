@@ -4,7 +4,7 @@ WHY THIS EXISTS
   The sending vocabulary had two homes — a code default in each sender
   (`SENDER = os.environ.get("EMAIL_SENDER", <literal>)`) and a CDK env value —
   and nothing compared them to each other or to SES. They drifted:
-  `between_chronicle_lambda.py` defaulted to `Elena Voss <elena@averagejoematt.com>`
+  `between_chronicle_lambda.py` defaulted to `Elena Voss <elena@ the site domain>`
   while `averagejoematt.com` was not an SES identity at all. `MessageRejected`
   was one CDK refactor away, and no test could see it.
 

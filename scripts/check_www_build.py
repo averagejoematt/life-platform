@@ -64,6 +64,7 @@ sys.path.insert(0, REPO)
 from deploy import www_owned_paths  # noqa: E402 — the one reader of owned_paths.json (#5534)
 
 sys.path.insert(0, os.path.join(REPO, "scripts"))
+import check_contact_addresses  # noqa: E402 — no plain address at the owner's domains in built output, fixture AND live
 import www_editorial_checks  # noqa: E402 — the editorial release (owner review 14): feature fingerprint, first-person pin, one progress figure
 import www_label_contract  # noqa: E402 — #5953: each tile/series/Day label names the number printed beside it, fixture AND live
 import www_launch_switch  # noqa: E402 — the committed go-live constants (LAB_LIVE, STORY_LIVE): a live feature is not a leak
@@ -454,6 +455,7 @@ def scan(dist: str, require_noindex: bool, forbidden_ids: set[str] | None = None
     issues.extend(www_editorial_checks.feature_fingerprint(dist))
     issues.extend(www_editorial_checks.first_person_pin(dist))
     issues.extend(www_editorial_checks.progress_agreement(dist))
+    issues.extend(check_contact_addresses.dist_issues(dist))
     return issues
 
 

@@ -40,8 +40,8 @@
       "ANTHROPIC_SECRET": "life-platform/ai-keys",
       "AWS_REGION_OVERRIDE": "us-west-2",
       "EDITORIAL_IMAGES": "on",
-      "EMAIL_RECIPIENT": "lifeplatform@mattsusername.com",
-      "EMAIL_SENDER": "lifeplatform@mattsusername.com",
+      "EMAIL_RECIPIENT": "owner-mail@example.invalid",
+      "EMAIL_SENDER": "owner-mail@example.invalid",
       "S3_BUCKET": "matthew-life-platform",
       "TABLE_NAME": "life-platform",
       "USER_ID": "matthew"

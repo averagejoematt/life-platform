@@ -3,7 +3,7 @@
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-12-28 (v8.6.0 — 108 Lambdas, 28 active secrets, 101 MCP tools, ~153 alarms)
+> Last updated: 2026-12-31 (v8.6.0 — 108 Lambdas, 28 active secrets, 101 MCP tools, ~153 alarms)
 
 ---
 
@@ -116,9 +116,9 @@ The dash./blog./buddy. subdomains and their CloudFront distributions, certificat
 
 | Field | Value |
 |-------|-------|
-| Sender / Recipient | `awsdev@mattsusername.com` |
+| Sender / Recipient | `OPS_ALIAS` |
 | Inbound rule set | `life-platform-inbound` (active) |
-| Inbound rules | `insight-capture` (routes `insight@aws.mattsusername.com` → S3) and `insight-auth-gate` |
+| Inbound rules | `insight-capture` (routes `INBOUND_ALIAS` → S3) and `insight-auth-gate` |
 | Outbound configuration set | `life-platform-emails` — wired to `daily-brief`, `weekly-digest`, `monthly-digest`, `partner-weekly-email` |
 
 ---
@@ -127,7 +127,7 @@ The dash./blog./buddy. subdomains and their CloudFront distributions, certificat
 
 | Field | Value |
 |-------|-------|
-| Alert topics | `life-platform-alerts` (urgent → email to `awsdev@mattsusername.com`) · `life-platform-alerts-digest` (drained daily via the digest queue, ADR-050) · `life-platform-paging` (email to the same address; the named P1 set only, ADR-143 — its SMS subscription measured non-delivering 2026-12-13) · `life-platform-ses-events` |
+| Alert topics | `life-platform-alerts` (urgent → email to `OPS_ALIAS`) · `life-platform-alerts-digest` (drained daily via the digest queue, ADR-050) · `life-platform-paging` (email to the same address; the named P1 set only, ADR-143 — its SMS subscription measured non-delivering 2026-12-13) · `life-platform-ses-events` |
 | CloudWatch alarms | **~153 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
 
 ---

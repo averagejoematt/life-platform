@@ -100,7 +100,7 @@ Your instinct about categories was correct. Here's the restructured sitemap orga
 | `/achievements/` | **Merge into `/character/`** | Badges and achievements are part of the character system, not standalone |
 | `/start/` | **Remove** | It's a sitemap. The new nav structure makes it redundant |
 | `/data/` | **Move under `/platform/`** | Technical docs for builders, not a standalone page |
-| `/privacy/` | **Keep but fix email** | Setup matt@averagejoematt.com or update to correct address |
+| `/privacy/` | **Keep but fix email** | Setup SITE_CONTACT or update to correct address |
 
 **Net effect**: From ~25 discoverable pages → 20 pages organized into 5 clear sections. Each section has 3-6 pages. Each page has a distinct job.
 
@@ -186,7 +186,7 @@ Before building any new pages or restructuring nav, fix the foundation. Every br
 4. **Fix /journal/ nav date**: Wrong date in header, yellow color mismatch
 5. **Fix /ask/ back-navigation**: Add breadcrumb or "New question" button
 6. **Remove "subscribe for more" from /ask/**: Not offering it yet
-7. **R17-02**: Privacy page — fix email address (setup matt@averagejoematt.com forwarding or update to correct address)
+7. **R17-02**: Privacy page — fix email address (setup SITE_CONTACT forwarding or update to correct address)
 
 **Validation**: Visit every live page. Every number should be real. Every link should work. Every form should respond.
 

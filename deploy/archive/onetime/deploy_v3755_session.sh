@@ -44,7 +44,7 @@ echo ""
 #     --runtime python3.12 \
 #     --handler email_subscriber_lambda.lambda_handler \
 #     --role arn:aws:iam::205930651321:role/lambda-email-subscriber-role \
-#     --environment Variables="{USER_ID=matthew,TABLE_NAME=life-platform,S3_BUCKET=matthew-life-platform,EMAIL_SENDER=lifeplatform@mattsusername.com,SITE_URL=https://averagejoematt.com}" \
+#     --environment Variables="{USER_ID=matthew,TABLE_NAME=life-platform,S3_BUCKET=matthew-life-platform,EMAIL_SENDER=OWNER_MAIL_ALIAS,SITE_URL=https://averagejoematt.com}" \
 #     --timeout 15 --memory-size 256 \
 #     --zip-file fileb:///tmp/email_subscriber.zip
 #

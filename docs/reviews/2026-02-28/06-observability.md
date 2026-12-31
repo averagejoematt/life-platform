@@ -21,7 +21,7 @@
 **Action:** If these are still in ALARM after 48 hours, investigate. Otherwise they should self-heal.
 
 **Alarm design observations:**
-- All alarms route to `life-platform-alerts` SNS topic → email to `awsdev@mattsusername.com`. Good single pane.
+- All alarms route to `life-platform-alerts` SNS topic → email to `OPS_ALIAS`. Good single pane.
 - The `health-auto-export-no-invocations-24h` alarm is smart — it detects when the webhook stops receiving data (missing invocations rather than errors). This pattern should be replicated for other critical sources.
 - No duration/throttle alarms exist. If a Lambda starts timing out consistently (but not erroring), you'd miss it.
 
@@ -89,7 +89,7 @@ These are almost certainly from the Feb 28 P0 ingestion outage. Failed invocatio
 
 ## 6.4 SNS Alert Routing
 
-**Single topic:** `life-platform-alerts` → email to `awsdev@mattsusername.com`.
+**Single topic:** `life-platform-alerts` → email to `OPS_ALIAS`.
 
 This is fine for a single-operator platform. No findings.
 

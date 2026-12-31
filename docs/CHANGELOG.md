@@ -2100,7 +2100,7 @@ Pivot from monolith refactors to long-tail wins. Shipped 4 items across Phase 7 
 
 ### What shipped
 
-**1. SES bounce + complaint handling (P7.7)** — created `life-platform-ses-events` SNS topic; configured both verified domain identities (`mattsusername.com` + `aws.mattsusername.com`) to publish Bounce + Complaint notifications to it. Email subscription pending to `awsdev@mattsusername.com` — **action needed: click the SNS confirmation email**. Real-time bounce alerts for the rare-but-high-value case where a recipient address starts rejecting. Suppression-list logic deferred (would only matter at scale; volume is currently 4 emails/day).
+**1. SES bounce + complaint handling (P7.7)** — created `life-platform-ses-events` SNS topic; configured both verified domain identities (`mattsusername.com` + `aws.mattsusername.com`) to publish Bounce + Complaint notifications to it. Email subscription pending to `OPS_ALIAS` — **action needed: click the SNS confirmation email**. Real-time bounce alerts for the rare-but-high-value case where a recipient address starts rejecting. Suppression-list logic deferred (would only matter at scale; volume is currently 4 emails/day).
 
 **2. OG image WebP encoding (P8.7)** — `lambdas/og_image_lambda.py` now emits both PNG (existing) and WebP (new) for each generated share card. WebP is 50-60% smaller; Facebook, Twitter, Slack, Discord, iMessage all prefer it. PNG kept for crawler compat. Lifecycle on `generated/` prefix already in place from P1.3 (non-current versions expire 7d). Deployed.
 
@@ -2136,7 +2136,7 @@ bash deploy/deploy_lambda.sh og-image-generator lambdas/og_image_lambda.py
 
 # SES + SNS done via AWS CLI (one-time):
 aws sns create-topic --name life-platform-ses-events
-aws sns subscribe --topic-arn arn:aws:sns:us-west-2:205930651321:life-platform-ses-events --protocol email --notification-endpoint awsdev@mattsusername.com
+aws sns subscribe --topic-arn arn:aws:sns:us-west-2:205930651321:life-platform-ses-events --protocol email --notification-endpoint OPS_ALIAS
 for d in mattsusername.com aws.mattsusername.com; do
   for n in Bounce Complaint; do
     aws ses set-identity-notification-topic --identity "$d" --notification-type "$n" --sns-topic arn:aws:sns:us-west-2:205930651321:life-platform-ses-events

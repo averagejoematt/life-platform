@@ -50,7 +50,7 @@ Before you can operate the platform, you need:
 
 1. **Visit** https://averagejoematt.com/status/ (lands on `/cockpit/`)
 2. All sources should show **green**. Yellow = overdue. Red = broken.
-3. Check inbox for any SNS alarm notifications from overnight (sent to `awsdev@mattsusername.com`).
+3. Check inbox for any SNS alarm notifications from overnight (sent to `OPS_ALIAS`).
 4. Hit https://averagejoematt.com/api/healthz — should return `{"status": "ok"}`.
 5. Verify daily-brief sent. Inbox check, or:
    ```bash
@@ -269,7 +269,7 @@ The 2026-05 raise request (Support case 177921309700709) was approved — the li
 
 - Platform builder: Matthew
 - AWS account: **205930651321** (us-west-2)
-- Alert SNS topic: `life-platform-alerts` → email to `awsdev@mattsusername.com`
+- Alert SNS topic: `life-platform-alerts` → email to `OPS_ALIAS`
 - CloudFront distribution: `E3S424OXQZ8NBE`
 - The 2026-05-19 concurrency-raise Support case (177921309700709) was RESOLVED — the limit has since risen to 400 (live 2026-12-10)
 

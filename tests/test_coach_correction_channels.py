@@ -240,7 +240,7 @@ def test_is_review_pack_reply():
 def test_email_multi_line_lands_same_rows(email_parser):
     iep, table, sent = email_parser
     body = "#1 the chronicle title is wrong\n#2 the protein target should be 190g not 170g"
-    out = iep.handle_review_pack_reply(body, "Re: Weekly AI Review Pack", "awsdev@mattsusername.com")
+    out = iep.handle_review_pack_reply(body, "Re: Weekly AI Review Pack", "owner@example.invalid")
     assert len(out["applied"]) == 2
     assert out["unresolved"] == []
     assert len(table.puts) == 2
@@ -249,12 +249,12 @@ def test_email_multi_line_lands_same_rows(email_parser):
     assert refs[1]["surface"] == "chronicle"
     assert refs[2]["coach"] == "sleep_coach"
     assert all(p["error_class"] == "other" for p in table.puts)  # email channel: default class
-    assert sent["applied"] and sent["recipient"] == "awsdev@mattsusername.com"
+    assert sent["applied"] and sent["recipient"] == "owner@example.invalid"
 
 
 def test_email_unknown_number_reported_not_dropped(email_parser):
     iep, table, sent = email_parser
-    out = iep.handle_review_pack_reply("#9 there is no item nine", "Re: Weekly AI Review Pack", "awsdev@mattsusername.com")
+    out = iep.handle_review_pack_reply("#9 there is no item nine", "Re: Weekly AI Review Pack", "owner@example.invalid")
     assert out["applied"] == []
     assert any("#9" in u and "no item #9" in u for u in out["unresolved"])
     assert table.puts == []
@@ -263,7 +263,7 @@ def test_email_unknown_number_reported_not_dropped(email_parser):
 def test_email_malformed_line_reported_and_valid_still_lands(email_parser):
     iep, table, sent = email_parser
     body = "#notanumber please fix this\n#2 this one is valid"
-    out = iep.handle_review_pack_reply(body, "Re: Weekly AI Review Pack", "awsdev@mattsusername.com")
+    out = iep.handle_review_pack_reply(body, "Re: Weekly AI Review Pack", "owner@example.invalid")
     assert [a["n"] for a in out["applied"]] == [2]
     assert len(table.puts) == 1
     assert any("notanumber" in u for u in out["unresolved"])  # malformed reported
@@ -271,7 +271,7 @@ def test_email_malformed_line_reported_and_valid_still_lands(email_parser):
 
 def test_email_no_correction_lines_reported(email_parser):
     iep, table, sent = email_parser
-    out = iep.handle_review_pack_reply("thanks, looks good!", "Re: Weekly AI Review Pack", "awsdev@mattsusername.com")
+    out = iep.handle_review_pack_reply("thanks, looks good!", "Re: Weekly AI Review Pack", "owner@example.invalid")
     assert out["applied"] == []
     assert any("no '#N" in u for u in out["unresolved"])
     assert table.puts == []

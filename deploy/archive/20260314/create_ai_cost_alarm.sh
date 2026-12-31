@@ -22,7 +22,7 @@ AWS_BILLING_REGION="us-east-1"     # AWS billing metrics only exist in us-east-1
 AWS_HOME_REGION="us-west-2"
 
 BILLING_SNS_TOPIC_NAME="life-platform-billing-alerts"
-NOTIFY_EMAIL="awsdev@mattsusername.com"
+NOTIFY_EMAIL="OPS_ALIAS"
 
 # ── Step 1: Create us-east-1 SNS topic for billing alerts ──────────────────
 # CloudWatch billing alarms require SNS topic in us-east-1 (cross-region not supported)
