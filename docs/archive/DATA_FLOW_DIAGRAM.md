@@ -219,7 +219,7 @@ flowchart TD
     SM2 --> API2[Retry API call]
     API2 -->|Success| WRITE
     API2 -->|Fail| DLQ[Send to DLQ]
-    DLQ --> ALERT[SNS alert →\nawsdev@mattsusername.com]
+    DLQ --> ALERT[SNS alert →\nOPS_ALIAS]
 
     style WRITE fill:#EAF3DE,stroke:#639922
     style ALERT fill:#FCEBEB,stroke:#E24B4A
@@ -281,7 +281,7 @@ flowchart LR
 
     subgraph Action["Alert Action"]
         SNS[SNS: life-platform-alerts]
-        EMAIL[awsdev@mattsusername.com]
+        EMAIL[OPS_ALIAS]
     end
 
     EACH --> SNS

@@ -333,7 +333,7 @@ Ask questions like: *"How's my HR recovery trend?"*, *"Am I getting fitter?"*, *
 - **Reply-to-save** — reply to any Daily Brief, Weekly Digest, or Monthly Digest email with an insight, and it's automatically saved to the coaching log
 - **AI extraction** — Lambda parses email reply text, strips quoted originals and signatures, auto-tags the insight
 - **Sender whitelist** — only authorized email addresses can save insights (security)
-- Endpoint: `insight@aws.mattsusername.com` → SES → S3 → Lambda → DynamoDB
+- Endpoint: `INBOUND_ALIAS` → SES → S3 → Lambda → DynamoDB
 
 ---
 
@@ -485,7 +485,7 @@ MacroFactor doesn't have an API. The solution: export CSV from phone → save to
 | Webhook | API Gateway HTTP API | 1 endpoint (Health Auto Export — CGM, BP, State of Mind) |
 | MCP Endpoint | Lambda Function URL | HTTPS, AuthType NONE + in-Lambda API key |
 | Email (outbound) | SES | ~35 emails/month, DKIM verified domain |
-| Email (inbound) | SES Receipt Rules | `insight@aws.mattsusername.com` → S3 → Lambda |
+| Email (inbound) | SES Receipt Rules | `INBOUND_ALIAS` → S3 → Lambda |
 | Web Properties | CloudFront + S3 | 3 sites: `dash.averagejoematt.com` (dashboard + clinical), `blog.averagejoematt.com` (Chronicle), `buddy.averagejoematt.com` (accountability) |
 | Secrets | Secrets Manager | 6 secrets (consolidated from 12 in v2.85.0) |
 | Monitoring | CloudWatch | 35 alarms, all Lambdas monitored, 30-day log retention |

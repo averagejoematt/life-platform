@@ -135,7 +135,7 @@ const ABOUT_FIRST = `<p class="dx-prose">I've spent two decades making complicat
 const ABOUT_REST = `
   <p class="dx-prose">This isn't Blueprint. No million-dollar lab, no team of doctors, no superhuman protocol — just consumer devices, Claude, and a commitment to keep it honest. Every number here is real; every failure is included. The bet is simple: <strong>numbers <em>and</em> meaning, kept personal.</strong> The anti-Blueprint.</p>
   <p class="dx-prose">A board of named AI experts each reads my data differently; Elena Voss writes the weekly write-up; and next to what the AI said sits how the week actually felt. Everything here is correlative, never causal — patterns, flagged when thin, never dressed up as proof.</p>
-  <p class="dx-prose">The throughline I keep coming back to: <strong>you could do this too</strong>. The cockpit and the data pages hold the live data; this is the why. If something here resonates — you're going through something similar, or just curious — I'd genuinely love to hear from you: <a href="mailto:matt@averagejoematt.com">matt@averagejoematt.com</a>.</p>`;
+  <p class="dx-prose">The throughline I keep coming back to: <strong>you could do this too</strong>. The cockpit and the data pages hold the live data; this is the why. If something here resonates — you're going through something similar, or just curious — I'd genuinely love to hear from you: <a href="/privacy/policy/">how to reach me</a>.</p>`;
 
 // "Start from Day 1 →" — the first write-up of THIS start (the earliest installment dated
 // on/after genesis), from the same posts.json the write-up tab reads. No post yet → the

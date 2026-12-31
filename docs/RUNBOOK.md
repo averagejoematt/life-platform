@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
-Last updated: 2026-12-29 (v8.6.0 — 101 MCP tools, 117-module package, 108 Lambdas, 20 data sources)
+Last updated: 2026-12-31 (v8.6.0 — 101 MCP tools, 117-module package, 108 Lambdas, 20 data sources)
 
 **Ground truth (point-in-time values are drift — run the command instead):**
 - Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
@@ -2272,7 +2272,7 @@ aws lambda update-function-configuration --function-name life-platform-cost-gove
 # Re-enable: --environment 'Variables={OBSERVE_MODE=false}'
 ```
 
-**Email alerts:** budget `life-platform-monthly-75` notifies at 50/70/85/100% to `awsdev@mattsusername.com` via SNS.
+**Email alerts:** budget `life-platform-monthly-75` notifies at 50/70/85/100% to `OPS_ALIAS` via SNS.
 
 ## Remediation Agent (ADR-064/065)
 

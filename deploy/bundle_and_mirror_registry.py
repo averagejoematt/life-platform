@@ -411,6 +411,11 @@ def discover_ci_mirror_sites(repo_root: str = REPO_ROOT) -> set[str]:
 
 
 CI_MIRROR_SITES: dict[str, dict[str, str]] = {
+    "scripts/check_contact_addresses.py": {
+        "clause": "C",
+        "claim": ".github/workflows/remediation-agent.yml",
+        "notes": "the address gate's allowlist names the workflow whose git identity carries an address. It mirrors no check set",
+    },
     "scripts/check_web_gate_required.py": {
         "clause": "C",
         "claim": ".github/workflows/web-gate.yml",
@@ -629,7 +634,7 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
 # compares — registered, not reworded. Temporary: the row leaves with the module at the cut-over.
 # C 31 -> 30 (2026-12-05, #6349 cut-over): deploy/sentinel_parallel.py deleted with the
 # remediation workflow's sentinel step; its row left with it.
-MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 30}
+MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 31}  # C 30 -> 31 (2026-12-31): check_contact_addresses.py
 
 
 def main() -> None:

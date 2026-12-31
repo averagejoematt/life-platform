@@ -13,7 +13,7 @@
   <itunes:explicit>false</itunes:explicit>
   <itunes:owner>
     <itunes:name>The Measured Life</itunes:name>
-    <itunes:email>lifeplatform@mattsusername.com</itunes:email>
+    <itunes:email>owner-mail@example.invalid</itunes:email>
   </itunes:owner>
   <itunes:image href="https://averagejoematt.com/panelcast/cover.jpg"/>
   <itunes:category text="Health &amp; Fitness"/>

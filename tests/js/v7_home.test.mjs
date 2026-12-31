@@ -142,7 +142,7 @@ test("what resolves next: sorted by date, the docket in plain words, and the hon
 });
 
 test("follow: the subscriber states and the next weigh-in as last + 1", () => {
-  assert.match(strip(H.followBlock({ count: 1, available: true }, cadence, journey, "2026-09-26")), /^One subscriber so far\. The next write-up is Wednesday, September 30; the next weigh-in is due Sunday, September 27\. matt@averagejoematt\.com$/);
+  assert.match(strip(H.followBlock({ count: 1, available: true }, cadence, journey, "2026-09-26")), /^One subscriber so far\. The next write-up is Wednesday, September 30; the next weigh-in is due Sunday, September 27\.$/);
   assert.match(strip(H.followBlock({ count: 0, available: true }, cadence, journey, "2026-09-26")), /^No subscribers yet\./);
   assert.match(strip(H.followBlock({ count: 12, available: true }, cadence, journey, "2026-09-26")), /^12 subscribers so far\./);
   assert.match(strip(H.followBlock({ available: false }, cadence, journey, "2026-09-26")), /^The subscriber count is not available right now\./);

@@ -533,7 +533,6 @@ export function followBlock(subs, cadence, journey, through = todayPT()) {
   const next = ch && !ch.paused && ch.next_date ? `The next write-up is ${time(ch.next_date, "content_cadence.chronicle.next_date")}` : cadence ? "The next write-up is not yet scheduled" : "The next write-up’s day is not served right now";
   const nw = nextWeighinText(journey, through);
   parts.push(`${next}${nw ? `; ${nw}` : ""}.`);
-  parts.push('<a href="mailto:matt@averagejoematt.com">matt@averagejoematt.com</a>');
   return `<p>${parts.join(" ")}</p>`;
 }
 

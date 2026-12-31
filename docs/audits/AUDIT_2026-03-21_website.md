@@ -73,7 +73,7 @@
 
 ## /privacy/ (1)
 
-35. **Email wrong** — setup matt@averagejoematt.com forwarding or update address.
+35. **Email wrong** — setup SITE_CONTACT forwarding or update address.
 
 ## /tools/ (1)
 

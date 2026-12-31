@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-02 (live posture snapshot re-read from Cost Explorer + SSM; the November close row is NOT yet appended — see the snapshot)
 
-Last updated: 2026-12-15 (v8.6.0)
+Last updated: 2026-12-31 (v8.6.0)
 
 > The Secrets rate-card row and the `Last updated` line above are **sync-owned literals**
 > (`deploy/sync_doc_metadata.py` RULES): a hand-edit must keep the rule's exact phrasing or
@@ -116,7 +116,7 @@ Three layers — `lambdas/ai/budget_guard.py`, `lambdas/operational/cost_governo
 
 1. **AWS Budget** (`life-platform-monthly-75`, CDK CoreStack — name historical): one $85
    budget, email notifications at **50/70/85/100% (actual + 100% forecast)** →
-   `awsdev@mattsusername.com`. Lagged backstop (Cost Explorer trails Bedrock 24–48h).
+   `OPS_ALIAS`. Lagged backstop (Cost Explorer trails Bedrock 24–48h).
 2. **cost-governor** — runs **every 8h** (`cron(0 0/8 * * ? *)`).
    Cadence history: was hourly → 4h (2026-06-08) → 8h (2026-06-16), both CE-self-cost trims.
    Estimates near-real-time spend (Cost Explorer non-AI + Bedrock per-model token
@@ -156,7 +156,7 @@ Three layers — `lambdas/ai/budget_guard.py`, `lambdas/operational/cost_governo
    2026-05-29). Harsh tiers (2/3) additionally require ACTUAL month-to-date dollars, not
    just projection (the projection may escalate at most one tier above actual).
 
-Budget email: `awsdev@mattsusername.com`
+Budget email: `OPS_ALIAS`
 
 ### What the ceiling is measured in (#6409, 2026-11-29)
 

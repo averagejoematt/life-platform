@@ -31,7 +31,7 @@ SNS_ARN="arn:aws:sns:us-west-2:205930651321:life-platform-alerts"
 echo "Creating CloudWatch alarm: ${ALARM_NAME}"
 echo "  Function : ${FUNCTION_NAME}"
 echo "  Threshold: ≥1 error for 2 consecutive days"
-echo "  Action   : SNS → awsdev@mattsusername.com"
+echo "  Action   : SNS → OPS_ALIAS"
 echo ""
 
 aws cloudwatch put-metric-alarm \

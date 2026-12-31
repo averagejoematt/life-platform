@@ -80,7 +80,7 @@ See: [handovers/2026-03-10_cloudfront_tls_v3.4.9.md](../handovers/2026-03-10_clo
 
 ### Bug Fixes
 - `lambda_helpers.py`: Added `EMAIL_RECIPIENT` + `EMAIL_SENDER` to base env vars for all Lambdas (was previously console-only orphan config — wiped by COST-A CDK deploy)
-- `cdk/cdk.json`: Added `email_recipient` + `email_sender` context keys (`lifeplatform@mattsusername.com`)
+- `cdk/cdk.json`: Added `email_recipient` + `email_sender` context keys (`OWNER_MAIL_ALIAS`)
 - `role_policies.py` — `_email_base()`: Added missing `kms:Decrypt` + `kms:GenerateDataKey` for all 8 email Lambdas (CMK-encrypted DDB table requires KMS on every reader)
 - `role_policies.py` — Also added KMS to 5 inline policy functions that were missing it: `ingestion_journal_enrichment`, `ingestion_activity_enrichment`, `ingestion_apple_health`, `ingestion_hae`, `ingestion_weather`
 - `daily_brief_lambda.py`: Removed redundant `from datetime import timezone` inside `lambda_handler` (shadowed module-level import, causing `UnboundLocalError` at line 1171)
@@ -255,7 +255,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | CloudFront (blog) | CDN (public) | `E1JOC1V6E6DDYI` (`d1aufb59hb2r1q.cloudfront.net`) → S3 `/blog`, NO auth, alias `blog.averagejoematt.com` |
 | CloudFront (buddy) | CDN + auth | `ETTJ44FT0Z4GO` (`d1empeau04e0eg.cloudfront.net`) → S3 `/buddy`, Lambda@Edge auth (`life-platform-buddy-auth`), alias `buddy.averagejoematt.com`, PriceClass_100, HTTP/2+3 |
 | ACM Certificate | TLS | `arn:aws:acm:us-east-1:205930651321:certificate/8e560416-...` — `dash.averagejoematt.com` (DNS-validated) |
-| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `insight@aws.mattsusername.com` → S3 |
+| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `INBOUND_ALIAS` → S3 |
 | CloudWatch | Alarms + logs | **~47 metric alarms**, all Lambdas monitored |
 | CDK | Infrastructure as Code | `cdk/` — 8 stacks deployed: **Core** (SQS DLQ + SNS + Layer), Ingestion, Compute, Email, Operational, Mcp, Monitoring, Web. CDK owns all 41 Lambda IAM roles + ~50 EventBridge rules. `cdk/stacks/lambda_helpers.py` uses `Code.from_asset("../lambdas")`. DDB + S3 deliberately unmanaged (stateful). |}
 | CloudTrail | Audit logging | `life-platform-trail` → S3 |
@@ -339,7 +339,7 @@ These are not data ingestion — they compute, alert, or deliver intelligence.
 |---|---|---|---|
 | Insight Email Parser | `insight-email-parser` | S3 `raw/inbound_email/*` ObjectCreated | `lambda-insight-email-parser-role` |
 
-**Insight Email Parser:** SES receives email at `insight@aws.mattsusername.com` → stores in S3 `raw/inbound_email/` → Lambda extracts reply text → saves to `USER#matthew#SOURCE#insights` with auto-tagging → sends confirmation. Security: ALLOWED_SENDERS whitelist.
+**Insight Email Parser:** SES receives email at `INBOUND_ALIAS` → stores in S3 `raw/inbound_email/` → Lambda extracts reply text → saves to `USER#matthew#SOURCE#insights` with auto-tagging → sends confirmation. Security: ALLOWED_SENDERS whitelist.
 
 ### Webhook ingestion (API Gateway → Lambda)
 
@@ -583,9 +583,9 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Sender / Recipient | `awsdev@mattsusername.com` |
+| Sender / Recipient | `OPS_ALIAS` |
 | Inbound rule set | `life-platform-inbound` (active) |
-| Inbound rule | `insight-capture` → routes `insight@aws.mattsusername.com` → S3 |
+| Inbound rule | `insight-capture` → routes `INBOUND_ALIAS` → S3 |
 
 ---
 
@@ -593,7 +593,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Alert topic | `life-platform-alerts` → email to `awsdev@mattsusername.com` |
+| Alert topic | `life-platform-alerts` → email to `OPS_ALIAS` |
 | CloudWatch alarms | ~47 metric alarms (ALARM-only; base + invocation-count + DDB item size + canary + new Lambda alarms) |
 
 ---

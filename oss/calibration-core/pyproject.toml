@@ -9,7 +9,7 @@ description = "Grade a forecaster — human or LLM — against what actually hap
 readme = "README.md"
 requires-python = ">=3.9"
 license = { file = "LICENSE" }
-authors = [{ name = "Matthew", email = "hello@averagejoematt.com" }]
+authors = [{ name = "Matthew" }]
 keywords = ["calibration", "brier", "forecasting", "reliability", "llm", "evaluation", "quantified-self"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",

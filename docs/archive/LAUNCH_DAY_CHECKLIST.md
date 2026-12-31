@@ -48,7 +48,7 @@ You'll get a `🟢 Pipeline complete` line in the launchd log if it succeeds. Th
 Tonight I:
 - Routed **all 43 noisy alarms** to the digest topic (one batched email per day instead of immediate ping per alarm flip).
 - Added a **2-consecutive-fail buffer** on the canary so transient blips don't email.
-- Fixed the **canary subscribe bouncing** issue (`canary+TS@mattsusername.com` no longer triggers a confirmation email that bounces).
+- Fixed the **canary subscribe bouncing** issue (`CANARY_ALIAS` no longer triggers a confirmation email that bounces).
 - Cleaned up **76 untagged DDB records** via `restart_phase_tag.py --apply`.
 - Re-attached the **shared layer** to `life-platform-site-api`, `life-platform-site-api-ai`, and `site-stats-refresh` (was running `Layers: null`).
 - Removed the **orphan S3 KMS grants** from 26 IAM policies (key is in PendingDeletion until 2026-06-16).

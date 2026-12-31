@@ -547,6 +547,21 @@ SENTINEL_PROOFS: dict[str, dict[str, Any]] = {
 # ─────────────────────────────────────────────────────────────────────────────
 
 GUARD_PROOFS: dict[str, dict[str, Any]] = {
+    # 2026-12-31 — no plain address at the owner's domains in the tracked tree or in build output.
+    "guard::scripts/check_contact_addresses.py": {
+        "gate_name": "scripts/check_contact_addresses.py",
+        "command": "python3 scripts/check_contact_addresses.py   # every tracked file; `--dist www/dist` is the build form",
+        "mutation": "One line appended to the real README.md: a plain address with local part `planted` at the site's domain; restored from a byte copy.",
+        "observed": (
+            "2026-12-31, this lane. BASELINE exit 0, `clean`. PLANTED: exit 1, naming README.md and the masked address. REVERTED: exit 0. "
+            "tests/test_contact_addresses.py repeats the plant per encoding and domain, and proves the allowlist reds on one more and one fewer."
+        ),
+        "scope": (
+            "Git-tracked text files and a build directory. NOT SEEN: git history, GitHub issues and PRs, objects already in S3, an address "
+            "assembled at run time (deliberate: it is how the policy keeps a contact route), and domains outside DOMAINS."
+        ),
+        "proved_on": "2026-12-31",
+    },
     # #5534 — the v9 root deploy's auto-rollback decision + action (the #3352/#3395 scope check applied to the v9 paths).
     "guard::deploy/www_root_rollback.sh": {
         "gate_name": "deploy/www_root_rollback.sh",
@@ -3019,6 +3034,21 @@ REGISTRY_PROOFS["registry::ledgers/site_vocabulary_residue.py::BASELINE::pace fl
 # itself states at its own family-2 import (19 lines of headroom at the time this
 # was written) — `gate_census.py` still `.update()`s it into the SAME dict.
 CI_PROOFS: dict[str, dict[str, Any]] = {
+    # 2026-12-31 — no plain address at the owner's domains in the tracked tree or in build output.
+    "ci::secret-scan.yml::gitleaks::3": {
+        "gate_name": "gitleaks / No plain address at the owner's domains (tracked tree)",
+        "command": "python3 scripts/check_contact_addresses.py",
+        "mutation": "One line appended to the real README.md: a plain address with local part `planted` at the site's domain; restored from a byte copy.",
+        "observed": (
+            "2026-12-31, this lane. BASELINE exit 0, `clean`. PLANTED: exit 1, naming README.md and the masked address. REVERTED: exit 0. "
+            "tests/test_contact_addresses.py repeats the plant per encoding and domain, and proves the allowlist reds on one more and one fewer."
+        ),
+        "scope": (
+            "Git-tracked text files and a build directory. NOT SEEN: git history, GitHub issues and PRs, objects already in S3, an address "
+            "assembled at run time (deliberate: it is how the policy keeps a contact route), and domains outside DOMAINS."
+        ),
+        "proved_on": "2026-12-31",
+    },
     # #5530 — the v9 (www/) build gate: one entrypoint, four properties, two of them mutations by construction.
     "ci::citation-network-check.yml::verify::2": {
         "gate_name": "verify / The network pytest halves (CITATION_NETWORK=1)",

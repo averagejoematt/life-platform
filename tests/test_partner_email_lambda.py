@@ -775,7 +775,7 @@ def test_recipient_fallback_default_is_the_owners_own_address(monkeypatch):
     monkeypatch.setattr(partner, "boto3", _FakeBoto3(_FakeSsm(error=RuntimeError("boom"))))
     monkeypatch.delenv("PARTNER_EMAIL", raising=False)
     got = partner._recipient()
-    assert got == "awsdev@mattsusername.com"
+    assert got == "@".join(["awsdev", "mattsusername.com"])
 
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -502,7 +502,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | CloudFront (blog) | CDN (public) | `E1JOC1V6E6DDYI` (`d1aufb59hb2r1q.cloudfront.net`) → S3 `/blog`, NO auth, alias `blog.averagejoematt.com` |
 | CloudFront (buddy) | CDN (public) | `ETTJ44FT0Z4GO` (`d1empeau04e0eg.cloudfront.net`) → S3 `/buddy`, **NO auth** (intentionally public — Tom's accountability page, no PII), alias `buddy.averagejoematt.com`, PriceClass_100, HTTP/2+3 |
 | ACM Certificate | TLS | `arn:aws:acm:us-east-1:205930651321:certificate/8e560416-...` — `dash.averagejoematt.com` (DNS-validated) |
-| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `insight@aws.mattsusername.com` → S3 |
+| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `INBOUND_ALIAS` → S3 |
 | CloudWatch | Alarms + logs | **~49 metric alarms**, all Lambdas monitored |
 | CDK | Infrastructure as Code | `cdk/` — 8 stacks deployed: **Core** (SQS DLQ + SNS + Layer), Ingestion, Compute, Email, Operational, Mcp, Monitoring, Web. CDK owns all 43 Lambda IAM roles + ~50 EventBridge rules. `cdk/stacks/lambda_helpers.py` uses `Code.from_asset("../lambdas")`. DDB + S3 deliberately unmanaged (stateful). |}
 | CloudTrail | Audit logging | `life-platform-trail` → S3 |
@@ -587,7 +587,7 @@ These are not data ingestion — they compute, alert, or deliver intelligence.
 |---|---|---|---|
 | Insight Email Parser | `insight-email-parser` | S3 `raw/inbound_email/*` ObjectCreated | `lambda-insight-email-parser-role` |
 
-**Insight Email Parser:** SES receives email at `insight@aws.mattsusername.com` → stores in S3 `raw/inbound_email/` → Lambda extracts reply text → saves to `USER#matthew#SOURCE#insights` with auto-tagging → sends confirmation. Security: ALLOWED_SENDERS whitelist.
+**Insight Email Parser:** SES receives email at `INBOUND_ALIAS` → stores in S3 `raw/inbound_email/` → Lambda extracts reply text → saves to `USER#matthew#SOURCE#insights` with auto-tagging → sends confirmation. Security: ALLOWED_SENDERS whitelist.
 
 ### Webhook ingestion (API Gateway → Lambda)
 
@@ -831,9 +831,9 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Sender / Recipient | `awsdev@mattsusername.com` |
+| Sender / Recipient | `OPS_ALIAS` |
 | Inbound rule set | `life-platform-inbound` (active) |
-| Inbound rule | `insight-capture` → routes `insight@aws.mattsusername.com` → S3 |
+| Inbound rule | `insight-capture` → routes `INBOUND_ALIAS` → S3 |
 
 ---
 
@@ -841,7 +841,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Alert topic | `life-platform-alerts` → email to `awsdev@mattsusername.com` |
+| Alert topic | `life-platform-alerts` → email to `OPS_ALIAS` |
 | CloudWatch alarms | ~49 metric alarms (ALARM-only; base + invocation-count + DDB item size + canary + new Lambda alarms) |
 
 ---

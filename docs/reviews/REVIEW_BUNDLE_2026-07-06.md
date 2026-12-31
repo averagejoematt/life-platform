@@ -582,7 +582,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | CloudFront (blog) | CDN (public) | `E1JOC1V6E6DDYI` (`d1aufb59hb2r1q.cloudfront.net`) → S3 `/blog`, alias `blog.averagejoematt.com` |
 | CloudFront (buddy) | CDN (public) | `ETTJ44FT0Z4GO` (`d1empeau04e0eg.cloudfront.net`) → S3 `/buddy`, alias `buddy.averagejoematt.com` |
 | ACM Certificate | TLS | us-east-1 — `averagejoematt.com` + all subdomains (DNS-validated via Route 53) |
-| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `insight@aws.mattsusername.com` → S3 |
+| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `INBOUND_ALIAS` → S3 |
 | SES Configuration Set | Outbound delivery telemetry | `life-platform-emails` wired to `daily-brief`, `weekly-digest`, `monthly-digest`, `partner-weekly-email` |
 | CloudWatch | Alarms + logs | **~110 metric alarms** (12 redundant ingestion-error alarms consolidated 2026-05-29). |
 | CDK | Infrastructure as Code | `cdk/` — 8 stacks deployed. CDK owns all Lambda IAM roles + ~50 EventBridge rules. Stacks: `core_stack`, `ingestion_stack`, `email_stack`, `compute_stack`, `mcp_stack`, `operational_stack`, `web_stack`, `monitoring_stack`. |
@@ -910,9 +910,9 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Sender / Recipient | `awsdev@mattsusername.com` |
+| Sender / Recipient | `OPS_ALIAS` |
 | Inbound rule set | `life-platform-inbound` (active) |
-| Inbound rule | `insight-capture` → routes `insight@aws.mattsusername.com` → S3 |
+| Inbound rule | `insight-capture` → routes `INBOUND_ALIAS` → S3 |
 | Outbound configuration set | `life-platform-emails` — wired to `daily-brief`, `weekly-digest`, `monthly-digest`, `partner-weekly-email` |
 
 ---
@@ -921,7 +921,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Alert topic | `life-platform-alerts` → email to `awsdev@mattsusername.com` |
+| Alert topic | `life-platform-alerts` → email to `OPS_ALIAS` |
 | CloudWatch alarms | **~104 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
 
 ---

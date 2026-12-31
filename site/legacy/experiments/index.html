@@ -1317,7 +1317,7 @@
     body += '<button class="follow-btn" data-follow-id="' + exp.id + '" onclick="handleFollow(this)">\u2709 Follow</button>';
     body += '<a href="/experiments/detail/?id=' + exp.id + '" style="font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint);text-decoration:none;letter-spacing:var(--ls-tag);">Share link \u2192</a>';
     body += '</div>';
-    body += '<div style="text-align:center;margin-top:var(--space-3);"><a href="mailto:matt@averagejoematt.com?subject=Experiment%20Flag:%20' + encodeURIComponent(exp.name) + '" style="font-family:var(--font-mono);font-size:var(--text-3xs);color:var(--text-faint);text-decoration:none;letter-spacing:var(--ls-tag);">Flag for safety/methodology review</a></div>';
+    body += '<div style="text-align:center;margin-top:var(--space-3);"><a href="/privacy/policy/" style="font-family:var(--font-mono);font-size:var(--text-3xs);color:var(--text-faint);text-decoration:none;letter-spacing:var(--ls-tag);">Flag for safety/methodology review</a></div>';
 
     document.getElementById('exp-detail-body').innerHTML = body;
     document.getElementById('exp-overlay').classList.add('open');

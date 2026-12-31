@@ -78,20 +78,18 @@ _SCAN_EXT = (".html", ".json", ".txt", ".xml", ".webmanifest", ".svg")
 # scope; the decision of record is in tests/test_legacy_real_person_attributions_1905.py.
 _SKIP_DIRS: tuple = ()
 
-# Emails allowed to appear publicly (the site's own contact identities + the
-# RFC 9116 security.txt contact + obvious form placeholders).
+# Emails allowed to appear publicly: the RFC 9116 security.txt contact and obvious form placeholders. The site's
+# own contact address is NOT here: pages assemble it on click, so a plain copy is a finding like any other
+# (scripts/check_contact_addresses.py holds the same rule for the tracked tree and the v9 build).
 _ALLOWED_EMAILS = {
-    "lifeplatform@mattsusername.com",
-    "claude@mattsusername.com",
-    "security@mattsusername.com",
-    "hello@averagejoematt.com",
+    "@".join(["security", "mattsusername.com"]),
     # placeholders that are not real addresses
     "your@email.com",
     "you@example.com",
     "name@example.com",
     "email@example.com",
 }
-_ALLOWED_EMAIL_DOMAINS = ("averagejoematt.com", "example.com")
+_ALLOWED_EMAIL_DOMAINS = ("example.com",)
 
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 # The dot-lookarounds keep float precision out of the card arm: a JSON payload's

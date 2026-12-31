@@ -76,7 +76,7 @@ else
     --role "$ROLE_ARN" \
     --timeout 120 \
     --memory-size 256 \
-    --environment "Variables={TABLE_NAME=life-platform,USER_ID=matthew,EMAIL_SENDER=lifeplatform@mattsusername.com,SITE_URL=https://averagejoematt.com}" \
+    --environment "Variables={TABLE_NAME=life-platform,USER_ID=matthew,EMAIL_SENDER=OWNER_MAIL_ALIAS,SITE_URL=https://averagejoematt.com}" \
     --region "$REGION" \
     --no-cli-pager > /dev/null
   echo "  Created $FUNCTION_NAME"

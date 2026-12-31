@@ -25,6 +25,7 @@ import policy from "../../../privacy/policy.json";
 
 <script>
   import "../../../islands/permanence.js";
+  import "../../../islands/contact.js";
 </script>
 
 <style is:global>
@@ -36,6 +37,14 @@ import policy from "../../../privacy/policy.json";
     color: var(--cobalt);
     text-decoration: underline;
     text-underline-offset: 0.15em;
+  }
+  .policy .contact-reveal {
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--rule);
+    font: inherit;
+    color: var(--cobalt);
+    cursor: pointer;
   }
   .policy .policy-tldr {
     border: 1px solid var(--rule);

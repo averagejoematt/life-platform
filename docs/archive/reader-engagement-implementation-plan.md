@@ -1253,7 +1253,7 @@ Tyrell: *"Use the established observatory design language — monospace headers 
 **New Chronicle flow:**
 
 ```
-FROM: The Weekly Signal <signal@averagejoematt.com>
+FROM: The Weekly Signal <PERSONA_ALIAS>
 SUBJECT: Week 12 — Down 1.4 lbs. HRV climbing.
 
 ─────────────────────────────────────────────

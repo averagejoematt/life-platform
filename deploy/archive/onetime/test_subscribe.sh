@@ -9,7 +9,7 @@
 #   5. CloudWatch logs check → Lambda ran without errors
 #
 # Usage: bash deploy/test_subscribe.sh [test-email]
-# Default test email: subscribe-test@averagejoematt.com (SES sandbox-safe)
+# Default test email: TEST_ALIAS (SES sandbox-safe)
 #
 # Note: actual confirmation email delivery requires SES sandbox exit or
 # a verified recipient address. This test verifies the API + DDB layer.

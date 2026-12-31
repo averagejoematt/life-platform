@@ -298,7 +298,7 @@ POST_BAN_HISTORY_OFFENDERS = {
     ),
     "f8d9753cc02e": (
         "2026-09-26 — the squash-merge of PR #4243 (the v7 /next/ integration train). Nine of "
-        "its commits were authored as `integration <claude@mattsusername.com>` (a worktree whose "
+        "its commits were authored as `integration <claude@ the personal domain>` (a worktree whose "
         "git email differed from the merger's), and GitHub itself appends a `Co-authored-by:` "
         "line per distinct commit author at squash time — no commit or PR body carried it, so "
         "neither the commit-msg hook nor the PR-commit scan could see it. The owner's address "
@@ -307,7 +307,7 @@ POST_BAN_HISTORY_OFFENDERS = {
     ),
     "3bf0442cb040": (
         "2026-09-26 — the squash-merge of PR #4236 (the Session AV wrap). Same mechanism as "
-        "f8d9753cc02e: two commits authored as `integration <claude@mattsusername.com>`, and the "
+        "f8d9753cc02e: two commits authored as `integration <claude@ the personal domain>`, and the "
         "GitHub squash appended the co-author line. Found by Session AY 2026-09-28."
     ),
 }

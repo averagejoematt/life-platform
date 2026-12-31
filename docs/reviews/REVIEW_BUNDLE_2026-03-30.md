@@ -505,7 +505,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | CloudFront (blog) | CDN (public) | `E1JOC1V6E6DDYI` → S3 `/blog`, alias `blog.averagejoematt.com` |
 | CloudFront (buddy) | CDN (public) | `ETTJ44FT0Z4GO` → S3 `/buddy`, alias `buddy.averagejoematt.com` |
 | ACM Certificate | TLS | `arn:aws:acm:us-east-1:205930651321:certificate/e85e4b63-...` — `averagejoematt.com` (DNS-validated) |
-| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `insight@aws.mattsusername.com` → S3 |
+| SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `INBOUND_ALIAS` → S3 |
 | CloudWatch | Alarms + logs | **~49 metric alarms**, all Lambdas monitored |
 | CDK | Infrastructure as Code | `cdk/` — 8 stacks deployed. CDK owns all 49 Lambda IAM roles + ~50 EventBridge rules. |
 | CloudTrail | Audit logging | `life-platform-trail` → S3 |
@@ -831,9 +831,9 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Sender / Recipient | `awsdev@mattsusername.com` |
+| Sender / Recipient | `OPS_ALIAS` |
 | Inbound rule set | `life-platform-inbound` (active) |
-| Inbound rule | `insight-capture` → routes `insight@aws.mattsusername.com` → S3 |
+| Inbound rule | `insight-capture` → routes `INBOUND_ALIAS` → S3 |
 
 ---
 
@@ -841,7 +841,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Field | Value |
 |-------|-------|
-| Alert topic | `life-platform-alerts` → email to `awsdev@mattsusername.com` |
+| Alert topic | `life-platform-alerts` → email to `OPS_ALIAS` |
 | CloudWatch alarms | ~49 metric alarms (ALARM-only; base + invocation-count + DDB item size + canary + new Lambda alarms) |
 
 ---

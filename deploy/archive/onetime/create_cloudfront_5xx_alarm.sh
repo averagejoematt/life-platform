@@ -16,14 +16,14 @@
 #
 # PREREQUISITES:
 #   - AWS credentials for account 205930651321
-#   - awsdev@mattsusername.com must confirm the SNS subscription email
+#   - OPS_ALIAS must confirm the SNS subscription email
 #
 # USAGE:
 #   bash deploy/create_cloudfront_5xx_alarm.sh
 #
 # WHAT IT DOES:
 #   1. Creates SNS topic: life-platform-alerts-us-east-1 (if not exists)
-#   2. Subscribes awsdev@mattsusername.com (confirm email after running)
+#   2. Subscribes OPS_ALIAS (confirm email after running)
 #   3. Creates CloudWatch alarm: life-platform-dash-5xx-rate (us-east-1)
 #   4. Creates CloudWatch alarm: life-platform-dash-total-errors (us-east-1)
 #
@@ -34,7 +34,7 @@ set -euo pipefail
 REGION="us-east-1"
 ACCOUNT="205930651321"
 DISTRIBUTION_ID="EM5NPX6NJN095"   # dash.averagejoematt.com
-ALERT_EMAIL="awsdev@mattsusername.com"
+ALERT_EMAIL="OPS_ALIAS"
 SNS_TOPIC_NAME="life-platform-alerts-us-east-1"
 
 echo "══════════════════════════════════════════════════════"
