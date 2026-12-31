@@ -279,7 +279,9 @@ export function weightFoldLine(j, today = todayPT()) {
   if (j.lost_lbs != null && j.start_weight_lbs != null && j.started_date) {
     s += ` — ${Number(j.lost_lbs) >= 0 ? "down" : "up"} ${_one(Math.abs(Number(j.lost_lbs)))} lb from ${_one(j.start_weight_lbs)} on ${dayInWords(String(j.started_date).slice(0, 10))}`;
   }
-  if (Number(j.weighin_count) > 0 && Number(j.weighin_span_days) > 0) s += `, ${j.weighin_count} weigh-ins in ${j.weighin_span_days} days`;
+  // weighin_count runs from the start day, so it is paired with the experiment's own day count. weighin_span_days covers only
+  // the recent readings behind the rate: pairing the two printed "94 weigh-ins in 18 days".
+  if (Number(j.weighin_count) > 0) s += `, ${j.weighin_count} weigh-ins${Number(j.day_n) > 0 ? ` in ${j.day_n} days` : " so far"}`;
   return s + ".";
 }
 
