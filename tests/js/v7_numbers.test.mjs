@@ -192,7 +192,7 @@ test("R7 fix 6: ONE day count — the training rows start at the served start da
   assert.match(M.trainingSentence({ daily_modality_minutes_30d: daily }, "2026-09-06"), /^Trained on <span[^>]*>2<\/span> of <span[^>]*>2<\/span> days since September 6\./);
   const j = { current_weight_lbs: 311.0, lost_lbs: 16.3, start_weight_lbs: 327.3, started_date: "2026-09-06", last_weighin_date: "2026-10-03", weighin_count: 20, weighin_span_days: 27, day_n: 28 };
   assert.match(M.weightLine(j, "2026-10-03"), /, 20 weigh-ins in 28 days\.$/);
-  assert.match(M.weightLine({ ...j, day_n: null }, "2026-10-03"), /, 20 weigh-ins in 27 days\.$/, "no served day count → the shared line stands");
+  assert.match(M.weightLine({ ...j, day_n: null }, "2026-10-03"), /, 20 weigh-ins so far\.$/, "no served day count → no period is claimed");
 });
 
 test("R7 fix 10: the page ends on the dated things to come back for — the next write-up and the next weigh-in", () => {

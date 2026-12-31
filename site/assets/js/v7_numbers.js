@@ -80,15 +80,10 @@ export function weightGoalSentence(j) {
   return bits.join(" ");
 }
 
-/** The weight sentence, with ONE day count (R7 fix 6). The shared /data/ line counts the span
- *  between the first and last weigh-in (`weighin_span_days`, 27) where Home and Who he is count
- *  the days of the experiment (`day_n`, 28) — one span, two numbers. Here the count is the
- *  experiment's day when it is served; the shared line stands untouched when it is not. */
+/** The weight sentence, with ONE day count (R7 fix 6): the shared line counts the days of the experiment (`day_n`), as
+ *  Home and Who he is do. */
 export function weightLine(j, today) {
-  const line = weightFoldLine(j, today);
-  const n = j && Number(j.day_n);
-  if (!line || !Number.isInteger(n) || n < 1) return line;
-  return line.replace(/, (\d+) weigh-ins in \d+ days\.$/, `, $1 weigh-ins in ${n} days.`);
+  return weightFoldLine(j, today);
 }
 
 /** The weigh-ins as served, oldest first, only the usable rows. */
