@@ -66,9 +66,9 @@
  "freshness-interior-gap": {
   "added": "2026-11-14",
   "cause_observed": "2026-12-29",
-  "updated": "2026-12-29T07:45:00Z",
+  "updated": "2027-01-01T18:00:00Z",
   "cause": "eightsleep:2026-12-22..2026-12-27",
-  "citation": "Vendor gap, no ingestion fault found; self-clearing by 2027-01-04. NEW EPISODE, ALARM since 2026-12-28 09:46 PT. LIVE CAUSE, /aws/lambda/life-platform-freshness-checker: `Interior gaps detected behind high-water mark: {'Eight Sleep': ['2026-12-22' .. '2026-12-27']}`. Ingestion asked for each night on schedule without error and the vendor returned none; data resumed on 2026-12-28. Each night gets an explicit absence marker when its 7-day fill window closes (2026-12-21 did on 2026-12-28), so the last should close about 2027-01-03. If it is still lit after 2027-01-05, file an issue. Incident row: docs/INCIDENT_LOG.md, 2026-12-22."
+  "citation": "Vendor gap, no ingestion fault found; self-clearing by 2027-01-04. NEW EPISODE, ALARM since 2026-12-28 09:46 PT. LIVE CAUSE, /aws/lambda/life-platform-freshness-checker: `Interior gaps detected behind high-water mark: {'Eight Sleep': ['2026-12-22' .. '2026-12-27']}`. Ingestion asked for each night on schedule without error and the vendor returned none; data resumed on 2026-12-28. Each night gets an explicit absence marker when its 7-day fill window closes (2026-12-21 did on 2026-12-28), so the last should close about 2027-01-03. If it is still lit after 2027-01-05, file an issue. Incident row: docs/INCIDENT_LOG.md, 2026-12-22. UPDATE 2027-01-01: every Eight Sleep request has been refused since 2026-12-30 (#6746), so the remaining absence markers may not be written and this may not clear by 2027-01-04; it follows #6746."
  },
  "life-platform-budget-tier-escalation": {
   "added": "2026-10-21",
@@ -224,8 +224,10 @@
  },
  "ingest-liveness-unhealthy": {
   "added": "2026-10-23",
-  "cause": "the composite liveness view of the same Strava episode (RunSuccess 0 on each errored run)",
-  "citation": "#5255 — same episode as ingest-consecutive-failures-strava: ALARM 2026-10-21 10:11 PT → OK 2026-10-22 10:11 PT. Expiry: re-cite if it fires again before #5255 is fixed."
+  "cause_observed": "2027-01-01",
+  "updated": "2027-01-01T18:00:00Z",
+  "cause": "eightsleep: stored sign-in refused since 2026-12-30",
+  "citation": "#6746. NEW EPISODE, ALARM since 2026-12-31 10:11 PT. LIVE CAUSE, /aws/lambda/pipeline-health-check: `INGEST UNHEALTHY: eightsleep — failing: 6 consecutive throttle failures (>= 3)`. Every Eight Sleep run since 2026-12-30 07:15 PT ended with 0 records and 6 errors: a 401 on the data request, then 400 or 429 on the new sign-in."
  },
  "ingest-reconciliation-strava": {
   "added": "2026-10-25",
@@ -361,5 +363,12 @@
   "updated": "2026-12-29T07:45:00Z",
   "cause": "draft refused by its commit gate: WEEK_COMMITMENT",
   "citation": "Fired and cleared: ALARM 2026-12-26 10:02 PT, OK 2026-12-27 19:01 PT (also 12-21 and 12-23, each cleared). Cause of the 12-26 episode, NIGHTLY_PREDRAFT_INGEST_SUMMARY in /aws/lambda/life-platform-mcp-warmer: `commit_check.codes [WEEK_COMMITMENT]` on the draft for 2026-12-27: the draft would have broken the week's agreed sessions, so its own commit gate refused it. The gate worked; later drafts passed. Prune 72 h after the clear."
+ },
+ "ingest-consecutive-failures-eightsleep": {
+  "added": "2027-01-01",
+  "cause_observed": "2027-01-01",
+  "updated": "2027-01-01T18:00:00Z",
+  "cause": "stored sign-in refused since 2026-12-30",
+  "citation": "#6746. ALARM since 2026-12-30 11:17 PT. Same episode as ingest-liveness-unhealthy."
  }
 }

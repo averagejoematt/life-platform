@@ -14,7 +14,8 @@ The owner asked for the daily site publishing fault to be fixed, then for the pl
 - The older quiet-alert notice was turned off on 12-31 at the owner's request. That is deliberate: do not turn it back on without asking him.
 
 ## Found at the wrap, not fixed
-- **Chapters 5 and 8 show their first editions again (#6745).** The Site API stopped serving their approved second editions between the builds of 12-31 and 1 January. The reason is in the Site API log, which could not be read because the AWS sign-in had expired.
+- **Chapters 5 and 8 show their first editions again (#6745).** The Site API stopped serving their approved second editions between the builds of 12-31 and 1 January. The private-call rule now refuses a sentence in the week-5 edition, and one in the week-8 historical rendering that its edition links to. Approved text is re-judged on every read, so this can happen to any edition.
+- **Eight Sleep has delivered nothing since 12-30 (#6746).** Its stored sign-in is refused. Nights can be filled until about 6 January.
 
 ## Verified live
 - Main: CI/CD green on cf3d85fa0.
@@ -23,27 +24,27 @@ The owner asked for the daily site publishing fault to be fixed, then for the pl
 
 ## Gotchas
 - **The public-copies guard lists four pages as leftovers; only two are.** The `first-edition` pages for weeks 5 and 8 belong to #6745. Do not remove them.
-- **Sign in to AWS before the next piece of work.** The expired session makes the post-session check report 107 functions as drifted. Those are read errors, not drift.
+- **An expired AWS sign-in makes the post-session check report 107 functions as drifted.** Those are read errors: once signed in, the same check found no drift.
 
 **Build beat:** none — a repair to publishing, no new reader-facing feature
-**Docs:** INCIDENT_LOG (+1 row, 1 corrected), OPERATING_KNOWLEDGE_LEDGER (+2)
+**Docs:** INCIDENT_LOG (+2 rows, 1 corrected), OPERATING_KNOWLEDGE_LEDGER (+3), alarm citations (1 added, 2 updated)
 **Decisions:** none needed — no governance decision for this repo
 **Main:** green (cf3d85fa0)
-**Incidents:** 1 row added — chapters 5 and 8 lost their approved editions (2027-01-01); the 12-24 site-rebuild row corrected
+**Incidents:** 2 rows added — chapters 5 and 8 lost their approved editions (2027-01-01), Eight Sleep sign-in refused (12-30); the 12-24 site-rebuild row corrected
 **Stash/hooks:** clean; one merged worktree removed, five with uncommitted work left alone
 **Closures:** none by this session · DoD: scanned 3 since 12-29, hits 1 — #6734 closed itself as a false alarm, not-work
-**Backlog:** Now 1 startable story; `NO REMEDY IN THE CORPUS` for the rest — at rest by owner design, floor not lowered. Filed #6745. No stale Later issues.
-**Alarms:** unverified — AWS unreachable (sign-in expired)
+**Backlog:** Now 1 startable story; `NO REMEDY IN THE CORPUS` for the rest — at rest by owner design, floor not lowered. Filed #6745 and #6746. No stale Later issues.
+**Alarms:** 8 lit in us-west-2, all cited
 **CI warnings:** 2 — public-copies guard → #6724 and #6745; AI-vision skipped → no action, weekly by design
 **Ledger:** none — no standing machinery shipped (the check in #6742 is not merged)
 
 ## Residual / next picks
-- **Read the Site API log for chapters 5 and 8, then repair or ask** — #6745
+- **Chapters 5 and 8: owner chooses between exempting approved editions from later calls and revising the sentence** — #6745
+- **Eight Sleep: owner checks the login, before about 6 January** — #6746
 - **Decide on merging the contact-address change** — #6742
 - **Release the weigh-in count fix, not on 3 or 4 January** — #6741
 - **Remove the two real leftover pages, with the owner's yes** — #6724
-- **Confirm a green scheduled site run and the snapshot-age check** — #6731
-- **Update the alarm citations for #6731** once AWS can be read — #6731
+- **Confirm a green scheduled site run** (the snapshot-age check cleared on 12-31) — #6731
 - **Dependency updates** #6743, #6744, #6718, #6698, #6491 and #6490 are open — not-work — routine bumps, reviewed when development resumes
 - **Access hardening, remaining steps, and the draft #6739** — not-work — tracked privately, each step waits for the owner's yes
 - **First CDK deploy under the new limit:** watch it; if it is refused, stop and ask the owner — not-work — it happens with the next deploy
