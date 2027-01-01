@@ -22,7 +22,7 @@ This repo is public, so this page describes controls and not identifiers. The fu
 ## Owner decisions
 - "Agents keep admin to build in their own account. No agent can delete backups, disable detection or change the guardrails. Matt approves the rare destructive job with his hardware key."
 - Every message that reaches him: three short lines — what happened, INFO / CHECK / ACT NOW, and what to do.
-- Decision-log text is shown to him before it is committed.
+- The AWS access model and its decision record stay in the private repo, not here (owner ruling, 2026-12-29).
 
 ## Verified live
 - CDK limit: 40 of 40 permission checks as expected on the live version. The checks are simulations; no CDK deploy has run under it yet.
@@ -34,7 +34,7 @@ This repo is public, so this page describes controls and not identifiers. The fu
 - **The deploy dead-man can be fooled by a partial run list.** On 12-29 GitHub's list omitted main's ten newest runs, so it reported main ahead of AWS (#6734). Check the newest run before redeploying.
 
 **Build beat:** none — access and alert work, nothing reader-facing
-**Docs:** INCIDENT_LOG (+1), OPERATING_KNOWLEDGE_LEDGER (+1). `docs/AWS_ACCESS.md` still describes the old access model; its rewrite waits for the owner's review.
+**Docs:** INCIDENT_LOG (+1), OPERATING_KNOWLEDGE_LEDGER (+1). `docs/AWS_ACCESS.md` is now a one-line pointer to the private repo (#6739).
 **Decisions:** ADR drafted for the owner's review, not filed — he asked to see it first
 **Main:** green (b648fdd7a)
 **Incidents:** 1 row added — deploy dead-man false alarm (12-29)
@@ -47,7 +47,7 @@ This repo is public, so this page describes controls and not identifiers. The fu
 
 ## Residual / next picks
 - **Access hardening, remaining steps** — not-work — tracked privately, each step waits for the owner's yes
-- **Decision-log entry and the `AWS_ACCESS.md` and `SECRETS_MAP.md` updates** — not-work — the owner reviews the text first
+- **No decision-log entry for the access model** — not-work — owner ruling 2026-12-29: it stays in the private repo; do not publish it here
 - **First CDK deploy under the new limit:** watch it; if it is refused, stop and ask the owner — not-work — it happens with the next deploy
 - **Plain-English alarm messages for this platform** — #6738
 - **The daily homepage rebuild is still red**, so the public snapshot is ageing — #6731 (trackers #6724 and #6735)

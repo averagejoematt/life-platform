@@ -55,8 +55,8 @@
 ✅ **CDK source-of-truth** — entire infrastructure reproducible from `cdk/` + `cdk deploy --all`
 ✅ **Secrets Manager** versioning — 30-day soft-delete recovery window on every secret
 ⚠️ **Off-account copies on the owner's NAS** (the Melwood estate) — **partial; read what is and is not there** (checked 2026-12-13, #6664):
-   - **On the NAS:** the weekly pull of `raw/` and `datadrops-archive/` (the `melwood-lifeplatform-reader`
-     IAM user can read those two prefixes and nothing else).
+   - **On the NAS:** the weekly pull of `raw/` and `datadrops-archive/` (the login that
+     fetches them can read those two prefixes and nothing else).
    - **NOT on the NAS yet: the weekly full DynamoDB table export.** The `melwood-weekly-export` EventBridge
      Scheduler schedule (role `melwood-export-scheduler`) exports the table to the `melwood-export/` prefix
      of the bucket every Sunday. The first good run was 2026-12-13 (the 12-06 run failed on KMS). The NAS
@@ -67,7 +67,7 @@
    - a **nightly git-bundle mirror** of this repository (`git bundle --all`; code and history only — issues
      and PR history are not in it; no installment text is in git).
    A restore from the NAS copies has not been drilled. **The `melwood-*` resources are intended** — the
-   schedule, the `melwood-export-scheduler` role, the `melwood-lifeplatform-reader` IAM user and the
+   schedule, the `melwood-export-scheduler` role, the NAS's reader login and the
    `melwood-export/` prefix belong to this backup. Never clean them up.
 
 ## What is NOT protected (accepted risk per ADR-057)
@@ -437,7 +437,7 @@ bash deploy/rollback_lambda.sh <fn>
 #    list-access-keys is empty) — it is a console break-glass user. Reset its console
 #    password and re-register its MFA devices (Console -> IAM -> Users -> matthew-admin ->
 #    Security credentials), and do the same for the IAM Identity Center user
-#    (docs/AWS_ACCESS.md §2). Confirm no key has appeared since:
+#    (docs/AWS_ACCESS.md). Confirm no key has appeared since:
 aws iam list-access-keys --user-name matthew-admin     # must be empty
 
 # 3. Invalidate ALL platform credentials — rotate-secret alone is FALSE SECURITY here:
@@ -665,7 +665,7 @@ key file paths here (defense-in-depth — this doc is exportable and the repo ca
    keys (verified 2026-12-13), so there are no long-lived AWS keys on the laptop to kill;
    check that is still true (`aws iam list-access-keys --user-name matthew-admin` → empty)
    and delete any key that has appeared. The laptop's AWS path is IAM Identity Center
-   (SSO, `docs/AWS_ACCESS.md` §2): revoke its active sessions and reset that user's
+   (SSO, `docs/AWS_ACCESS.md`): revoke its active sessions and reset that user's
    password and MFA, then the `matthew-admin` console password and MFA (Scenario 5 step 2).
 2. **GitHub session + token revocation.** Revoke all other web sessions
    (github.com → Settings → Sessions → *Revoke all other sessions*), regenerate any `gh`
@@ -778,7 +778,7 @@ finding, 2026-07-10). If the repo/org were lost, rebuild:
 |---|---|
 | Default branch | `main`; squash-merge is the merge convention |
 | `production` environment | Required reviewer: Matthew — this is CI's deploy approval gate (`ci-cd.yml` `environment: production`) |
-| OIDC identity provider | `token.actions.githubusercontent.com` in IAM (account 205930651321); trust policies on the 5 CI roles — `github-actions-deploy-role`, `-diagnosis-role`, `-golden-eval-role`, `-readonly-role`, `-remediation-role` (inventory: `AWS_ACCESS.md` §4) |
+| OIDC identity provider | `token.actions.githubusercontent.com` in IAM (account 205930651321); trust policies on the 5 CI roles — `github-actions-deploy-role`, `-diagnosis-role`, `-golden-eval-role`, `-readonly-role`, `-remediation-role` (policies and trust: `infra/iam/`) |
 | Other environments | `ungated-deploy` (branch policy only — the deploy role trusts it; ADR-158 "code ships on green") and `github-pages` (branch policy) |
 | Actions | Enabled; workflows in `.github/workflows/` (all in-repo — nothing console-only) |
 | Repo visibility | **PUBLIC** (verified 2026-12-13). Everything committed — including a pushed branch's history — is world-readable; privacy controls are in `docs/DATA_GOVERNANCE.md` |

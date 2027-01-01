@@ -27,14 +27,13 @@ Lower-probability but mentioned in ADR-053/055/057:
 
 - ✅ **Per-Lambda execution roles** (one role per function, scoped least-privilege)
 - ✅ **OIDC federation for GitHub Actions** — no long-lived AWS access keys committed
-- ✅ **Human access = IAM Identity Center SSO** (short-lived sessions); long-lived `matthew-admin` keys are break-glass only — the single authoritative procedure is `docs/AWS_ACCESS.md`
+- ✅ **Human access uses short-lived sessions** — the procedure is kept in a private repository, see `docs/AWS_ACCESS.md`
 - ✅ **AWS root account locked down** with MFA — used only for billing
 - ✅ **Inline policies preferred** over managed policies (smaller blast radius)
 - ✅ **Resource ARNs scoped** — e.g. `secretsmanager:GetSecretValue` restricted to `life-platform/*`
 - ❌ **No IAM Access Analyzer findings remediation** — manual sweep monthly
 
 **Rotation cadence:**
-- AWS access keys (break-glass `matthew-admin` only — see `docs/AWS_ACCESS.md` §3): 90 days (calendar reminder)
 - Lambda execution role permissions: reviewed each ADR
 - 5 orphan roles deleted 2026-05-19 (life-platform-digest-role, og-image-role, measurements-ingestion-role, pipeline-health-check-role, subscriber-onboarding-role)
 
@@ -148,7 +147,7 @@ See `docs/DISASTER_RECOVERY.md`. Summary:
 
 ## GitHub token inventory (#4257, measured 2026-10-01)
 
-GitHub Actions reaches AWS through OIDC only (no stored AWS keys — `docs/AWS_ACCESS.md` §4).
+GitHub Actions reaches AWS through OIDC only (no stored AWS keys — `infra/iam/`).
 The repo secrets below are the GitHub-side credentials. Measured with
 `gh api repos/averagejoematt/life-platform/actions/secrets` (names + `updated_at` only — the
 API never returns a value or an expiry) and `grep -rn 'secrets\.' .github/`.
