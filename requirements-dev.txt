@@ -13,7 +13,7 @@ pytest-cov==7.1.0
 # single test planting a probe inside `lambdas/`, fixed at the source and ratcheted by
 # tests/test_suite_parallel_safety_3025.py. Version MUST equal the CI gate's pin
 # (CQ-01, #1963) — resolved by scripts/ci_pins.py, not quoted in the workflow.
-pytest-xdist==3.8.0
+pytest-xdist==3.9.0
 # pytest-timeout — the per-test ceiling in pytest.ini (`timeout`, #5514). Before it, only a
 # job's `timeout-minutes: 60` bounded a hung test: the hang cost an hour and named nothing.
 # Every CI lane that installs pytest resolves this pin through scripts/ci_pins.py (CQ-01).
@@ -21,12 +21,12 @@ pytest-timeout==2.4.0
 # pip itself — CI's `pip install --upgrade pip` floated to whatever PyPI served that
 # minute (#5514). Workflows install this pin instead (scripts/ci_pins.py pip); Dependabot
 # bumps it like every other line here.
-pip==26.3
+pip==26.3.1
 # Property-based testing (Hypothesis @given) — pure calculators + AI grounding
 # gates (tests/test_prop_*.py, #1664). Deterministic + bounded example counts so CI
 # stays fast; no browser/native deps. Version MUST equal the CI gate's pin (CQ-01,
 # #1963) — read from ci-test.yml / ci-cd.yml, not quoted here.
-hypothesis==6.170.23
+hypothesis==6.179.0
 # PyYAML — scripts/apply_branch_protection.py's preflight_contexts() parses
 # .github/workflows/*.yml to verify every required check context actually exists
 # as an unfiltered, un-gated job (#1662/#2198). tests/test_branch_protection_spec.py
@@ -35,14 +35,14 @@ hypothesis==6.170.23
 # (the `import yaml` sits inside the function, so collection succeeds) and the failure
 # surfaced only in the full Unit Tests job after merge. Version MUST equal the CI
 # gate's pin (CQ-01, #1963) — read from ci-test.yml, not quoted here.
-pyyaml==6.0.4
+pyyaml==6.0.5
 
 # Visual QA — Playwright browser automation (qa/visual_qa.py).
 # After install: `playwright install --with-deps chromium`
 # CQ-01 (AUDIT 2026-06-30): pinned to MATCH the CI gate (ci-cd.yml) — CI is the
 # source of truth for the enforced gate versions; a mismatch let local formatting
 # diverge from what the build enforces. Bump both together, never one alone.
-playwright==1.65.2
+playwright==1.66.1
 # Pillow — visual_ai_qa._prepare_image downscales full-page captures that exceed
 # Bedrock's 8000px-per-dimension image limit (#2973: home.png at 1440x11827 drew a
 # ValidationException and the page went silently unevaluated). LOAD-BEARING in every
@@ -69,12 +69,12 @@ black==26.10.1
 # Type checking (ENFORCED/blocking on the clean-module set, advisory elsewhere —
 # see tests/test_mypy_clean_modules.py + mypy.ini). Version MUST equal ci-lint.yml's
 # pin (CQ-01, #1963).
-mypy==2.4.1
+mypy==2.5.0
 
 # AWS SDK (for tests that call boto3 directly). Versions MUST equal the CI gate's
 # pins (CQ-01, #1963) — read from ci-test.yml / ci-cd.yml, not quoted here.
-boto3==1.44.13
-botocore==1.44.13
+boto3==1.45.9
+botocore==1.45.9
 
 # CI supply-chain gates (#2760 — the one-legged-pin class): both were pinned as
 # workflow literals with NO Dependabot leg, so the pins could only rot. This file
@@ -84,16 +84,16 @@ botocore==1.44.13
 # (The scheduled pip_audit_lambda's runtime /tmp install pins its own copy — the
 # Lambda bundle does not carry this file; ledgered in tests/test_ci_pin_consistency.py.)
 pip-audit==2.10.1
-pip-licenses==5.5.5
+pip-licenses==6.0.2
 
 # Remediation-agent runtime (remediation-agent.yml, ADR-064/065). Installed
 # UNPINNED (floating latest) until #2760; now pinned here and Dependabot-bumped,
 # resolved by the workflow via scripts/ci_pins.py.
-claude-agent-sdk==0.2.189
+claude-agent-sdk==0.2.205
 
 # CDK (synth + diff) — pinned exactly, MUST equal cdk/requirements.txt's pins
 # (#814, R22-MOD-01: a floor-only `>=` let an untested aws-cdk-lib release
 # reach CI unpinned). Bump both files together as a deliberate PR, plus the
 # `npm install -g aws-cdk@X.Y.Z` CLI pin in ci-cd.yml.
-aws-cdk-lib==2.278.0
+aws-cdk-lib==2.280.0
 constructs==10.8.1
