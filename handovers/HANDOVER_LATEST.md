@@ -15,7 +15,7 @@ The owner asked for the daily site publishing fault to be fixed, then for the pl
 
 ## Found at the wrap, not fixed
 - **Chapters 5 and 8 show their first editions again (#6745).** The Site API stopped serving their approved second editions between the builds of 12-31 and 1 January. The private-call rule now refuses a sentence in the week-5 edition, and one in the week-8 historical rendering that its edition links to. Approved text is re-judged on every read, so this can happen to any edition.
-- **Eight Sleep has delivered nothing since 12-30 (#6746).** Its stored sign-in is refused. Nights can be filled until about 6 January.
+- **Eight Sleep has delivered nothing since 12-30 (#6746).** Its stored sign-in is refused because the owner changed the password (confirmed 1 January). He runs `setup/setup_eightsleep_auth.py` in his own terminal to save the new one. Nights can be filled until about 6 January.
 
 ## Verified live
 - Main: CI/CD green on cf3d85fa0.
@@ -39,8 +39,9 @@ The owner asked for the daily site publishing fault to be fixed, then for the pl
 **Ledger:** none — no standing machinery shipped (the check in #6742 is not merged)
 
 ## Residual / next picks
-- **Chapters 5 and 8: owner chooses between exempting approved editions from later calls and revising the sentence** — #6745
-- **Eight Sleep: owner checks the login, before about 6 January** — #6746
+- **Start here: ask the owner for the decisions in this list, in this order** — not-work — the session opener
+- **Eight Sleep: confirm the owner saved the new password, then that a scheduled run fills the nights since 12-30, before about 6 January** — #6746
+- **Chapters 5 and 8: owner chooses between exempting approved editions from later calls (recommended, after checking that neither sentence gives away something private) and revising the sentence** — #6745
 - **Decide on merging the contact-address change** — #6742
 - **Release the weigh-in count fix, not on 3 or 4 January** — #6741
 - **Remove the two real leftover pages, with the owner's yes** — #6724
