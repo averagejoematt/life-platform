@@ -93,6 +93,15 @@ LIVE_DIRS = ("lambdas", "mcp", "deploy", "scripts", "cdk")
 # request_validator.validate_source (deploy/dedup_source_records.py). That they ride in
 # the bundle unused at RUNTIME is a packaging question (#781), not a dead-code one.
 ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
+    # #6748 lands in three PRs; the reader comes first and no caller is wired to it, so that its default is proven first.
+    "lambdas/ai/operating_profile.py:narrative_mode": (
+        "#6748, the second PR: coach/narrative_cadence.py and coach/narrative_stop.py call it to learn the mode in force on a "
+        "day. Tested in tests/test_operating_profile_default_is_today.py. Delete this entry when that PR lands."
+    ),
+    "lambdas/ai/operating_profile.py:still_running": (
+        "#6748, the third PR: scripts/operating_profile.py prints it, so the owner sees every key that keeps running under a "
+        "setting. Tested in tests/test_operating_profile_resolver.py. Delete this entry when that PR lands."
+    ),
     "lambdas/common/ddb_fast_parse.py:register_session": (
         "#5813: called by mcp_server.py — the life-platform-mcp / -warmer entry point at the REPO ROOT, which this scan "
         "does not walk — before it imports the mcp package, so every MCP client decodes DynamoDB responses in C. Pinned by "
