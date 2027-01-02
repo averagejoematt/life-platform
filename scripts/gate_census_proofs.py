@@ -6023,19 +6023,21 @@ GUARD_PROOFS["guard::lambdas/operational/monitoring_audit.py"] = {
     "gate_name": "lambdas/operational/monitoring_audit.py",
     "command": (
         "python3 -m pytest tests/test_monitoring_audit_6747.py tests/test_monitoring_audit_heartbeat_6747.py "
-        "tests/test_monitoring_audit_compare_6747.py tests/test_monitoring_audit_windows_6747.py -q -p no:cacheprovider   # baseline 87 passed"
+        "tests/test_monitoring_audit_compare_6747.py tests/test_monitoring_audit_windows_6747.py -q -p no:cacheprovider   # baseline 95 passed"
     ),
     "mutation": (
         "M1 a condition with no datapoint reads `pass`; M2 a PartialData series accepted; M3 `paused` no longer outranks a breaching "
         "series; M4 a synthetic request naming an unaudited condition accepted; M5 a synthetic run writes the heartbeat metric; M6 the "
         "heartbeat metric printed before the audit does its work; M7 only the window ending at the run is evaluated; M8 percentiles and "
         "expressions read at one phase; M9 no reach back; M11 RunCompleted is 1 whatever was unreadable; M12 a standing critical "
-        "failure counts as new; M13 an unreadable earlier report is taken for a first run."
+        "failure counts as new; M13 an unreadable earlier report is taken for a first run; M14 reach back joins two stretches; M15 a stretch "
+        "older than the previous run is dropped although that run did not list it; M16 a condition unreadable twice in a row stays "
+        "inside the allowance."
     ),
     "observed": (
-        "2027-01-01. M1, M2, M4, M13 1 failed each; M3, M5, M12 2 each; M6, M9, M11 3 each; M8 5; M7 18. M9 includes "
-        "test_the_audit_agrees_with_a_brute_force_rolling_evaluation, M12 test_a_standing_critical_does_not_hold_the_alarm_or_hide_a_new_one. "
-        "RESTORED 87 passed."
+        "2027-01-01. M1, M2, M4, M13, M16 1 failed each; M3, M5, M15 2 each; M6, M9, M11 3 each; M8 5; M12, M14 6 each; M7 18. M12 and "
+        "M14 include test_every_real_transition_is_announced_exactly_once. M9, M12, M14-M16 were run without the heartbeat file, the "
+        "others before the last rule change. RESTORED 95 passed."
     ),
     "scope": (
         "The rule, pause, no-data and report code over fake AWS clients, and a model of CloudWatch's alarm arithmetic replayed over the "

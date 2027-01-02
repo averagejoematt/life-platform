@@ -71,6 +71,7 @@ def test_classify_puts_each_transition_in_exactly_one_class():
     late = at + compare.target_of(ROUTINE) + timedelta(hours=1)
     assert compare.classify(_transition(ROUTINE, at), [_report(inside, {ROUTINE: audit.FAIL})]) == compare.MATCHED
     assert compare.classify(_transition(ROUTINE, at), [_report(inside, {ROUTINE: audit.PAUSED})]) == compare.MATCHED_PAUSED
+    assert compare.classify(_transition(ROUTINE, at), [_report(inside, {ROUTINE: audit.HELD_OVER})]) == compare.MATCHED
     assert compare.classify(_transition(ROUTINE, at), [_report(inside, {})]) == compare.UNMATCHED
     # A run that reported a DIFFERENT alarm failing is not a match.
     assert compare.classify(_transition(ROUTINE, at), [_report(inside, {OTHER: audit.FAIL})]) == compare.UNMATCHED
@@ -113,10 +114,17 @@ def test_audit_only_names_a_finding_with_no_alarm_state_around_it():
     assert compare.compare_day(DAY, later, runs, {OTHER: "ALARM"})["audit_only"] == [OTHER]
 
 
+def test_a_held_over_condition_matches_its_alarm_marked_and_is_no_disagreement_alone():
+    runs = [_report(utc(2031, 3, 4, 13, 15), {ROUTINE: audit.HELD_OVER, OTHER: audit.HELD_OVER})]
+    record = compare.compare_day(DAY, [_transition(ROUTINE, utc(2031, 3, 4, 9))], runs, {})
+    assert [(r["alarm"], r.get("held_over")) for r in record[compare.MATCHED]] == [(ROUTINE, True)]
+    assert record["audit_only"] == []  # OTHER was never in ALARM
+
+
 def test_a_standing_alarm_the_audit_does_not_report_is_named():
     quiet = [_report(utc(2031, 3, 4, 13, 15), {})]
     assert compare.compare_day(DAY, [], quiet, {ROUTINE: "ALARM"})["standing_unreported"] == [ROUTINE]
-    for status in (audit.FAIL, audit.PAUSED):
+    for status in (audit.FAIL, audit.HELD_OVER, audit.PAUSED):
         runs = [_report(utc(2031, 3, 4, 13, 15), {ROUTINE: status})]
         assert compare.compare_day(DAY, [], runs, {ROUTINE: "ALARM"})["standing_unreported"] == []
     # It cleared after the day: the change it cleared with proves it stood through the day.

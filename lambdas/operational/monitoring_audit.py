@@ -22,8 +22,8 @@ HOW A CONDITION IS EVALUATED
                                          time range shifted by one step at a time. Step: 60 s for
                                          periods up to an hour, 1800 s above it.
 
-  A condition that held at any of those steps is a finding, so one that began and cleared between
-  two runs is still reported.
+  A condition that held at any of those steps is `fail`, so one that began and cleared between two
+  runs is still reported. The report lists each stretch of steps over which it held.
 
 THE BLIND SPOT, STATED
   A condition can be missed only if it held for less than its step (`blind_spot_seconds`; the
@@ -33,13 +33,13 @@ THE BLIND SPOT, STATED
               leaves a gap of those minutes in a sliding 24-hour window; that is not a missed job.
     reach     when the current window lacks datapoints, CloudWatch can evaluate the most recent real
               ones from up to REACH_BACK_PERIODS before it, so an alarm can hold, or even fire, on
-              an older datapoint (read off live alarm histories; it does not do so every time). The
-              same is done here, so such a red is reported, but a window that holds only by reach
-              back is never the START of a failure: it says nothing that was not already reported.
+              an older datapoint (read off live alarm histories; it does not do so every time). A
+              condition that holds only that way is `held_over`, never `fail`: it explains an alarm
+              that is red, and it takes no part in deciding what is new.
               Absence rules do not reach back: the audit reports those earlier than the alarm.
     delivery  some AWS metrics arrive long after their own timestamp (S3 storage metrics 18 to 20
-              hours). By then the current window can be empty; the look-back and the reach back
-              together still find a daily datapoint that arrives up to 40 hours late.
+              hours). A daily datapoint that arrives up to 26 hours late is judged in full; up to
+              40 hours late it is still seen, as `held_over`.
 
   This is a re-implementation of the alarm rule, not the alarm. The daily comparison
   (monitoring_audit_compare.py) is what measures the agreement.
@@ -52,13 +52,17 @@ NO DATA IS NOT A PASS
 
 COMPLETE, OR NOT
   `RunCompleted` is 1 only for a run that read what it was there to read: every critical condition
-  readable, at most MAX_UNREADABLE_ROUTINE routine ones not, and no check left with nothing
-  readable. Otherwise it is 0, which the heartbeat counts as no run, and the report says why.
+  readable, at most MAX_UNREADABLE_ROUTINE routine ones not, no condition unreadable that the
+  previous run could not read either, and no check left with nothing readable. Otherwise it is 0,
+  which the heartbeat counts as no run, and the report says why.
 
 NEW, OR STANDING
   `NewCriticalFailCount` counts the critical conditions that began failing (or became unreadable)
   since the previous stored report; it is what the audit-failed alarm reads, so a red that stands for
-  weeks cannot hold that alarm and hide the next one. Standing ones stay in every report. The
+  weeks cannot hold that alarm and hide the next one. A stretch is new unless the previous report
+  lists it too, so one that cleared before that run is not announced twice, and one whose datapoints
+  arrived after that run is announced by this one (up to 2 hours late; 1 hour on the night runs are
+  13 hours apart). Standing ones stay in every report. The
   first run ever has nothing to compare with: it is the baseline, and counts none as new. If
   earlier reports exist but the newest cannot be read, every failing critical counts as new.
 
@@ -111,8 +115,8 @@ SYNTHETIC_PREFIX = REPORT_PREFIX + "synthetic/"
 SYNTHETIC_TAG = "SYNTHETIC"
 UNREADABLE = "unreadable"
 
-PASS, FAIL, PAUSED, ERROR, NO_DATA = "pass", "fail", "paused", "error", "no_data"
-STATUSES = (PASS, FAIL, PAUSED, ERROR, NO_DATA)
+PASS, FAIL, HELD_OVER, PAUSED, ERROR, NO_DATA = "pass", "fail", "held_over", "paused", "error", "no_data"
+STATUSES = (PASS, FAIL, HELD_OVER, PAUSED, ERROR, NO_DATA)
 
 #: GetMetricData takes at most 500 queries a call; stay well under it.
 MAX_QUERIES_PER_CALL = 400
@@ -214,15 +218,14 @@ def window_state(window: list, condition: dict) -> str:
     return "alarm" if breaching >= condition["datapoints_to_alarm"] else "ok"
 
 
-def state_of(values: list, condition: dict) -> str:
-    """The rule over one window's periods, oldest first, with any reach-back periods in front. When
-    the window itself lacks datapoints, its newest N real ones may come from the reach-back."""
+def reaches_back(values: list, condition: dict) -> bool:
+    """Whether the rule holds only on older datapoints. `values` is one window's periods, oldest
+    first, with the reach-back periods in front; the window itself must lack datapoints."""
     n = condition["evaluation_periods"]
-    state = window_state(values[-n:], condition)
-    if state == "alarm" or len(values) == n or None not in values[-n:]:
-        return state
+    if len(values) == n or None not in values[-n:] or window_state(values[-n:], condition) == "alarm":
+        return False
     real = [value for value in values if value is not None][-n:]
-    return "alarm" if len(real) == n and window_state(real, condition) == "alarm" else state
+    return len(real) == n and window_state(real, condition) == "alarm"
 
 
 def _rolled(points: dict, condition: dict, ends: set[int]) -> dict[int, float]:
@@ -242,8 +245,9 @@ def evaluate(
     condition: dict, points: dict, end: datetime, lookback_hours: float = registry.LOOKBACK_HOURS, grid: Grid | None = None
 ) -> dict:
     """The condition over every window that ends in the look-back: whether it holds now, whether it
-    held at all, when the earliest and the newest such stretch began, and how many datapoints were
-    read. `points` is {start of the period each value covers: value}."""
+    held at all, every stretch of windows over which it held (first and last window end), whether it
+    held only by reach back, and how many datapoints were read. `points` is {start of the period
+    each value covers: value}."""
     grid = grid or grid_of(condition)
     period, last = condition["period"], int(end.timestamp())
     steps = int(lookback_hours * HOUR) // grid.step
@@ -251,8 +255,7 @@ def evaluate(
     reach = [back * period for back in range(periods_of(condition) - 1, -1, -1)]
     by_end = _rolled(points, condition, {e - r for e in ends for r in reach}) if grid.rolled else {s + period: v for s, v in points.items()}
     windows = [[by_end.get(e - r) for r in reach] for e in ends]
-    held = [state_of(window, condition) == "alarm" for window in windows]
-    own = [window_state(window[-condition["evaluation_periods"] :], condition) == "alarm" for window in windows]  # no reach back
+    held = [window_state(window[-condition["evaluation_periods"] :], condition) == "alarm" for window in windows]
 
     need = ABSENCE_GRACE_SECONDS if condition["treat_missing"] == "breaching" else 0
     stretches: list[tuple[int, int]] = []  # index of the first and the last step of each
@@ -262,13 +265,14 @@ def evaluate(
         elif holds:
             stretches.append((index, index))
     stretches = [(a, b) for a, b in stretches if (b - a + 1) * grid.step >= need]
-    out = {"breaching_now": bool(stretches) and stretches[-1][1] == steps, "breached": bool(stretches), "datapoints": len(points)}
+    out: dict = {"breaching_now": bool(stretches) and stretches[-1][1] == steps, "breached": bool(stretches), "datapoints": len(points)}
     if stretches:
-        out["first_breach_at"] = _iso(datetime.fromtimestamp(ends[stretches[0][0]], tz=timezone.utc))
-        # The newest stretch that began on datapoints of its own window. None: it began earlier than was read.
-        began = next((a for a, _ in reversed(stretches) if own[a]), 0)
-        out["onset_at"] = _iso(datetime.fromtimestamp(ends[began], tz=timezone.utc))
-        out["onset_before_window"] = began == 0
+        at = [_iso(datetime.fromtimestamp(e, tz=timezone.utc)) for e in ends]
+        out["first_breach_at"] = at[stretches[0][0]]
+        out["stretches"] = [[at[a], at[b]] for a, b in stretches]
+        out["look_back_from"] = at[0]
+    else:
+        out["held_over"] = any(reaches_back(window, condition) for window in windows)
     return out
 
 
@@ -422,6 +426,8 @@ def row_of(
         row.update(status=ERROR, reason=error or "no series was returned for this condition")
     elif evaluation["breached"]:
         row["status"] = FAIL
+    elif evaluation["held_over"]:
+        row.update(status=HELD_OVER, reason="no datapoint in the current window; the rule held on the newest ones before it")
     elif not evaluation["datapoints"]:
         row.update(status=NO_DATA, reason="no datapoint in the evaluated span")
     else:
@@ -430,7 +436,7 @@ def row_of(
 
 
 def check_status(rows: dict[str, dict]) -> str:
-    """A check fails if any of its rows fails, errors if any could not be read, is paused only
+    """A check fails if any of its rows fails, errors if any could not be read, is held over if any is, is paused only
     when EVERY row is paused, and passes only if at least one row passed on real datapoints.
     Rows with no data are named in the verdict whatever the check's status."""
     statuses = {row["status"] for row in rows.values()}
@@ -438,6 +444,8 @@ def check_status(rows: dict[str, dict]) -> str:
         return FAIL
     if ERROR in statuses:
         return ERROR
+    if HELD_OVER in statuses:
+        return HELD_OVER
     if statuses == {PAUSED}:
         return PAUSED
     return PASS if PASS in statuses else NO_DATA
@@ -460,33 +468,52 @@ def incomplete_because(rows: dict[str, dict]) -> list[str]:
     return reasons
 
 
-def _is_new(row: dict, before: dict | None, condition: dict | None) -> bool:
-    """Whether a failing or unreadable critical row is a NEW failure against its row in the previous
-    report: it did not fail there, or it has cleared and begun again since."""
-    if before is None or before["status"] not in (FAIL, ERROR):
-        return True
+def new_onsets(row: dict, before: dict | None, condition: dict | None, previous_run: datetime | None) -> list[str]:
+    """When each stretch of a failing row began that the previous report does not list. A stretch is
+    the same one if the two are less than a step apart: steps of 300 s and under fall on the same
+    instants in every run, longer ones may not."""
+    known = [(_parse(a), _parse(b)) for a, b in (before or {}).get("stretches", [])]
+    if before and before["status"] in (PAUSED, ERROR):
+        known = []  # it was not reported then
+    step = timedelta(seconds=grid_of(condition).step if condition else MINUTE)
+    out = []
+    for index, (first, last) in enumerate(row.get("stretches", [])):
+        start, stop = _parse(first), _parse(last)
+        seen = any(start - b < step and a - stop < step for a, b in known)
+        if index == 0 and known and before and before["breaching_now"] and previous_run:
+            # A run was missed and it held both before the gap and when this look-back begins: still standing.
+            look_back_start = _parse(row["look_back_from"])
+            seen = seen or (start == look_back_start and start > previous_run)
+        if not seen:
+            out.append(first)
+    return out
+
+
+def _is_new(row: dict, before: dict | None) -> bool:
+    """Whether a critical failing or unreadable row (its `new_onsets` filled in) is a new failure."""
     if row["status"] == ERROR:
-        return False
-    if before["status"] == ERROR:
-        return True
-    if row["onset_before_window"]:
-        return not before["breaching_now"]
-    # Steps of 300 s and under fall on the same instants in every run; longer ones may shift by one.
-    step = grid_of(condition).step if condition else 0
-    slack = timedelta(seconds=step if step > ALIGN_SECONDS else 0)
-    return _parse(row["onset_at"]) > _parse(before["onset_at"]) + slack
+        return before is None or before["status"] not in (FAIL, ERROR)
+    return bool(row["new_onsets"])
 
 
 def compare_with_previous(report: dict, previous: dict | None, had_earlier: bool, conditions: dict[str, dict]) -> dict:
-    """Split the report's critical failures into new and standing (see NEW, OR STANDING)."""
-    critical = report["verdict"]["critical_failing"]
+    """Split the report's critical failures into new and standing (see NEW, OR STANDING), and hold a
+    condition that two runs in a row could not read against the run's completeness."""
+    verdict = report["verdict"]
     baseline = previous is None and not had_earlier
     rows = {name: row for check in report["checks"].values() for name, row in check["alarms"].items()}
     prior = {name: row for check in (previous or {"checks": {}})["checks"].values() for name, row in check["alarms"].items()}
-    new = [] if baseline else [name for name in critical if _is_new(rows[name], prior.get(name), conditions.get(name))]
+    previous_run = _parse(previous["run_at"]) if previous else None
+    for name in verdict["failing"]:
+        row = rows[name]
+        row["new_onsets"] = [] if baseline else new_onsets(row, prior.get(name), conditions.get(name), previous_run)
+    new = [] if baseline else [name for name in verdict["critical_failing"] if _is_new(rows[name], prior.get(name))]
     report["compared_with"] = previous["run_at"] if previous else ("baseline" if baseline else UNREADABLE)
-    report["verdict"]["new_critical"] = new
-    report["verdict"]["standing_critical"] = [name for name in critical if name not in new]
+    verdict["new_critical"] = new
+    verdict["standing_critical"] = [name for name in verdict["critical_failing"] if name not in new]
+    again = [name for name in verdict["errored"] if prior.get(name, {}).get("status") == ERROR]
+    if again:
+        verdict["incomplete_because"].append(f"not readable in two runs in a row: {', '.join(again)}")
     return report
 
 
@@ -515,6 +542,7 @@ def build_report(end: datetime, rows: dict[str, dict], synthetic: dict | None = 
             "checks": {status: sorted(c for c, v in checks.items() if v["status"] == status) for status in STATUSES},
             "failing": failing,
             "errored": errored,
+            "held_over": sorted(n for n, r in rows.items() if r["status"] == HELD_OVER),
             "paused": sorted(n for n, r in rows.items() if r["status"] == PAUSED),
             "no_data": sorted(n for n, r in rows.items() if r["status"] == NO_DATA),
             "critical_failing": critical,
@@ -654,7 +682,7 @@ def log_lines(report: dict) -> list[str]:
         f"{lead} VERDICT report-only run_at={report['run_at']} failing={len(verdict['failing'])} "
         f"critical_failing={len(verdict['critical_failing'])} new_critical={len(verdict['new_critical'])} "
         f"complete={not verdict['incomplete_because']} paused={len(verdict['paused'])} "
-        f"errored={len(verdict['errored'])} no_data={len(verdict['no_data'])}"
+        f"errored={len(verdict['errored'])} held_over={len(verdict['held_over'])} no_data={len(verdict['no_data'])}"
     )
     return lines
 

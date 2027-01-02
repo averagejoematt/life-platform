@@ -5,14 +5,15 @@ agrees with them.
 
 DAILY  For one UTC day, every transition INTO ALARM of an alarm the audit evaluates is read
        from CloudWatch's alarm history and placed in exactly one class:
-         matched         an audit run inside the check's latency target reported that alarm failing
+         matched         an audit run inside the check's latency target reported that alarm failing,
+                         or `held_over` (CloudWatch fired on an older datapoint: the row is marked)
          matched_paused  the runs in that window reported it paused (a feature that is off)
          unmatched       runs covered the window and none reported it
          uncovered       no audit run fell inside the window (the audit was not running)
        Also recorded, because a transition count alone cannot see them: `audit_only` — an alarm
        the audit reported failing on that day that was in no ALARM state around it — and
        `standing_unreported` — an alarm in ALARM all that day that none of the day's runs
-       reported failing or paused. The record is `monitoring-audit/compare/daily/<day>.json`.
+       reported failing, held over or paused. The record is `monitoring-audit/compare/daily/<day>.json`.
 
 WEEKLY For one ISO week (Monday to Sunday, UTC), the seven daily records summed, per check and
        in total, with every unmatched transition listed by name: `compare/weekly/<year>-W<ww>.json`
@@ -35,7 +36,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from operational import monitoring_audit_registry as registry
-from operational.monitoring_audit import FAIL, PAUSED, REPORT_PREFIX, RUNS_PREFIX
+from operational.monitoring_audit import FAIL, HELD_OVER, PAUSED, REPORT_PREFIX, RUNS_PREFIX
 
 COMPARE_SCHEMA = "monitoring_audit_compare/1"
 WEEKLY_SCHEMA = "monitoring_audit_weekly/1"
@@ -169,14 +170,18 @@ def _row(report: dict, alarm: str) -> dict | None:
 # ── the daily comparison (pure) ────────────────────────────────────────────────
 
 
+def _statuses(transition: dict, runs: list[dict]) -> set:
+    """What the audit runs inside a transition's target window said of its alarm."""
+    deadline = transition["at"] + target_of(transition["alarm"])
+    return {(_row(r, transition["alarm"]) or {}).get("status") for r in runs if transition["at"] <= _parse(r["run_at"]) <= deadline}
+
+
 def classify(transition: dict, runs: list[dict]) -> str:
     """One transition into ALARM against the audit runs inside its target window."""
-    deadline = transition["at"] + target_of(transition["alarm"])
-    window = [r for r in runs if transition["at"] <= _parse(r["run_at"]) <= deadline]
-    if not window:
+    statuses = _statuses(transition, runs)
+    if not statuses:
         return UNCOVERED
-    statuses = {(_row(r, transition["alarm"]) or {}).get("status") for r in window}
-    if FAIL in statuses:
+    if statuses & {FAIL, HELD_OVER}:
         return MATCHED
     return MATCHED_PAUSED if PAUSED in statuses else UNMATCHED
 
@@ -192,13 +197,16 @@ def compare_day(day: date, history: list[dict], runs: list[dict], current: dict[
             continue
         alarm = item["alarm"]
         check_id, critical = registry.REPLACED[alarm]
-        classes[classify(item, runs)].append({"alarm": alarm, "check": check_id, "critical": critical, "at": _iso(item["at"])})
+        placed, row = classify(item, runs), {"alarm": alarm, "check": check_id, "critical": critical, "at": _iso(item["at"])}
+        if placed == MATCHED and FAIL not in _statuses(item, runs):
+            row["held_over"] = True
+        classes[placed].append(row)
     standing = {alarm for alarm in registry.REPLACED if state_at(alarm, start, history, current) == ALARM}
     seen_alarm = standing | {item["alarm"] for item in history if item["at"] < around and ALARM in (item["old"], item["new"])}
     todays = [r for r in runs if start <= _parse(r["run_at"]) < end]
     audit_only = {name for report in todays for name in report["verdict"]["failing"] if name not in seen_alarm}
     moved = {item["alarm"] for item in history if start <= item["at"] < end}
-    reported = {name for report in todays for key in ("failing", "paused") for name in report["verdict"][key]}
+    reported = {name for report in todays for key in ("failing", "held_over", "paused") for name in report["verdict"].get(key, [])}
     standing_unreported = standing - moved - reported if todays else set()
     return {
         "schema": COMPARE_SCHEMA,

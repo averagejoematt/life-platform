@@ -1249,7 +1249,8 @@ report. It makes no model call, changes no alarm and sends nothing.
 
 The two alarms. `monitoring-audit-critical-failed` is red for 24 hours after a run finds a critical
 condition that began failing, or became unreadable, since the run before. A red that only stands does
-not hold it; standing ones are in every report (`verdict.standing_critical`). The first run ever is the
+not hold it; standing ones are in every report (`verdict.standing_critical`). A failure that cleared
+just before a run is announced once; one whose datapoints arrived after a run is announced by the next. The first run ever is the
 baseline and counts none as new. `monitoring-audit-silent` is red while fewer than two audit runs have
 COMPLETED in 26 hours: about 2 hours after a missed slot, and still at the next daily email even
 though the run after it succeeded. It reads `RunCompleted`, which only a complete audit sets to 1, so
@@ -1273,7 +1274,7 @@ audit runs only for an event whose `mode` is `monitoring_audit`, which only its 
 
 | Output | Where |
 |---|---|
-| Each run's report (per check, per alarm: `pass` / `fail` / `paused` / `no_data` / `error`) | `s3://matthew-life-platform/monitoring-audit/runs/<yyyy>/<mm>/<dd>/<HHMMSS>Z.json` |
+| Each run's report (per check, per alarm: `pass` / `fail` / `held_over` / `paused` / `no_data` / `error`) | `s3://matthew-life-platform/monitoring-audit/runs/<yyyy>/<mm>/<dd>/<HHMMSS>Z.json` |
 | A synthetic run's report (tagged `SYNTHETIC`, never compared) | `monitoring-audit/synthetic/<yyyy>/<mm>/<dd>/<HHMMSS>Z-<id>.json` |
 | The run's log lines and its EMF summary (`LifePlatform/MonitoringAudit`) | `[AUDIT]` lines in `/aws/lambda/life-platform-qa-smoke` |
 | The daily comparison: each alarm transition into ALARM classed `matched`, `matched_paused`, `unmatched` or `uncovered` | `monitoring-audit/compare/daily/<day>.json` |
@@ -1282,6 +1283,9 @@ audit runs only for an event whose `mode` is `monitoring_audit`, which only its 
 A feature that is intentionally off reports `paused`, never `fail`: a source the source registry
 marks paused, or an absence condition on a function whose every schedule row is disabled. A
 condition with no datapoint to judge reports `no_data` and is named in the verdict; it is not a pass.
+`held_over` means the rule no longer holds on current datapoints but did on the newest ones before them,
+which is what keeps some alarms red after the cause is gone: it explains the alarm and is never new.
+A run that could not read the same condition as the run before it does not count as completed.
 
 **Exercising a check.** An event with a `synthetic` block evaluates fixture observations instead of the
 metric store, so no queue, table or setting is touched. The shape is in the docstring of

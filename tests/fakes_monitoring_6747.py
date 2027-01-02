@@ -143,12 +143,16 @@ class RawCloudWatch:
 
     def _value(self, stat: dict, start: datetime) -> float | None:
         stop = start + timedelta(seconds=stat["Period"])
-        seen = [o for o in self.raw.get(metric_key(stat["Metric"]), []) if start <= o[0] < stop]
+        seen = [o for o in self.within[metric_key(stat["Metric"])] if start <= o[0] < stop]
         seen = [o[1] for o in seen if len(o) == 2 or self.clock is None or o[2] <= self.clock]
         return float(statistic(stat["Stat"], seen)) if seen else None
 
     def get_metric_data(self, *, MetricDataQueries, StartTime, EndTime, ScanBy):
         self.calls.append(MetricDataQueries)
+        self.within = {
+            key: [o for o in self.raw.get(key, []) if StartTime <= o[0] < EndTime + timedelta(days=7)]
+            for key in (metric_key(q["MetricStat"]["Metric"]) for q in MetricDataQueries if "MetricStat" in q)
+        }
         groups: dict = {}
         for query in MetricDataQueries:
             groups.setdefault(query["Id"].split("_", 1)[0], []).append(query)

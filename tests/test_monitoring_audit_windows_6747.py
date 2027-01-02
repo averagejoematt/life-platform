@@ -11,6 +11,8 @@ brute-force evaluation of every window ending at every minute, written here from
 
 from __future__ import annotations
 
+import bisect
+import json
 import pathlib
 import random
 import sys
@@ -106,18 +108,18 @@ def test_an_alarm_that_reached_back_to_the_day_before_is_matched():
     noon = DAY + timedelta(hours=12, minutes=1)
     raw = [(noon - timedelta(days=2), 1), (noon - timedelta(days=1, hours=2), 0), (noon, 0)]
     row = _row(name, {_metric(name): raw}, MIDDAY + timedelta(minutes=5))
-    assert row["status"] == audit.FAIL
-    assert row["first_breach_at"] == audit._iso(DAY + timedelta(hours=10, minutes=5))  # when the 0 left the window
-    assert row["onset_before_window"] is True  # an old datapoint seen again is not a new failure
+    # Named for what it is: the daily comparison matches the alarm with it, and it is never a new failure.
+    assert row["status"] == audit.HELD_OVER and row["breached"] is False and "stretches" not in row
     # The newest real datapoint decides while there is one.
     assert _row(name, {_metric(name): raw}, NIGHT)["breaching_now"] is False
 
 
 def test_a_metric_delivered_most_of_a_day_late_is_still_judged():
-    """S3 storage metrics are stamped midnight UTC and arrive 18 to 20 hours later; twice that is still seen."""
+    """S3 storage metrics are stamped midnight UTC and arrive 18 to 20 hours later. Up to
+    26 hours late they are judged in full; up to 40 they are still seen, held over."""
     name = "life-platform-s3-bucket-size-high"
     threshold = CONDITIONS[name]["threshold"]
-    for hours_late in (18, 20, 30, 36, 40):
+    for hours_late in (18, 20, 24, 26, 30, 36, 40):
         for big_day in (0, 1):
             raw = []
             for d in range(-5, 3):
@@ -125,7 +127,8 @@ def test_a_metric_delivered_most_of_a_day_late_is_still_judged():
                 raw.append((stamp, threshold + 1 if d == big_day else threshold - 1, stamp + timedelta(hours=hours_late)))
             runs = [MIDDAY + timedelta(hours=12 * k) for k in range(0, 6)]
             seen = _statuses(name, raw, runs, arrivals=True)
-            assert audit.FAIL in seen and audit.NO_DATA not in seen, (hours_late, big_day, seen)
+            wanted = {audit.FAIL} if hours_late <= 26 else {audit.FAIL, audit.HELD_OVER}
+            assert wanted & set(seen) and audit.NO_DATA not in seen, (hours_late, big_day, seen)
 
 
 def test_every_aws_metric_is_one_whose_delivery_was_measured():
@@ -179,8 +182,6 @@ def _brute_force(condition, raw, run):
     held, end = [], run - timedelta(seconds=registry.LOOKBACK_HOURS * 3600)
     while end <= run:
         window = [value(end - k * period) for k in range(n)]  # newest first
-        if not absence and None in window:  # the newest N real values, up to two periods further back
-            window = [v for v in [*window, value(end - n * period), value(end - (n + 1) * period)] if v is not None][:n]
         bad = [(v is None and absence) or (v is not None and (breaks(v) or (at_edge and v == condition["threshold"]))) for v in window]
         held.append((end, sum(bad) >= condition["datapoints_to_alarm"]))
         end += timedelta(minutes=1)
@@ -238,3 +239,204 @@ def test_the_audit_agrees_with_a_brute_force_rolling_evaluation():
                 offenders.append(f"{name} case {case}: reported from {row['first_breach_at']}, when the rule did not hold")
     assert not offenders, "\n".join(offenders)
     assert found >= 40 and quiet >= 20, (found, quiet)  # both sides were exercised
+
+
+# ── what is announced as new, over weeks of runs ───────────────────────────────
+
+
+def _series_of_runs(name, raw, runs, arrivals=False):
+    """The condition's row in each of `runs`, every run compared with the one before, as `run` does."""
+    conditions, rows, previous = {name: CONDITIONS[name]}, [], None
+    for at in runs:
+        report = audit.audit(RawCloudWatch(raw, clock=at if arrivals else None), at, conditions, lambda source: False)
+        row = report["checks"][registry.REPLACED[name][0]]["alarms"][name]
+        report = audit.build_report(audit.aligned(at), {name: row})
+        audit.compare_with_previous(report, previous, previous is not None, conditions)
+        assert registry.is_critical(name) is False or report["verdict"]["new_critical"] == ([name] if row.get("new_onsets") else [])
+        previous = json.loads(json.dumps(report))  # as the next run reads it back
+        rows.append(row)
+    return rows
+
+
+def _announced(rows):
+    return [(k, audit._parse(at)) for k, row in enumerate(rows) for at in row.get("new_onsets", [])]
+
+
+def test_two_failures_on_a_condition_that_only_emits_on_failure_are_two():
+    """Nothing is emitted between them, so the reach back spans the gap. It must not join them."""
+    name = "site-api-content-filter-fallback"
+    runs = [NIGHT + timedelta(hours=12 * k) for k in range(16)]
+    first = NIGHT + timedelta(hours=15)
+    for apart in (25, 30, 50, 70):
+        raw = {_metric(name): [(first, 1), (first + timedelta(hours=apart), 1)]}
+        rows = _series_of_runs(name, raw, runs)
+        assert [at - first for _, at in _announced(rows)] == [timedelta(minutes=5), timedelta(hours=apart, minutes=5)], apart
+
+
+def test_one_failure_reads_fail_only_while_the_rule_held():
+    name = "site-api-content-filter-fallback"
+    runs = [NIGHT + timedelta(hours=12 * k) for k in range(12)]
+    first = NIGHT + timedelta(hours=15)
+    rows = _series_of_runs(name, {_metric(name): [(first, 1)]}, runs)
+    for at, row in zip(runs, rows):
+        # It held for 24 hours from `first`; a run reports it while that overlaps its look-back.
+        overlaps = first < at and at - timedelta(hours=registry.LOOKBACK_HOURS) < first + timedelta(hours=24)
+        assert (row["status"] == audit.FAIL) is overlaps, at
+    assert audit.HELD_OVER in {row["status"] for row in rows}
+    assert audit.check_status({"a": {"status": audit.HELD_OVER}, "b": {"status": audit.PASS}}) == audit.HELD_OVER
+
+
+def test_a_failure_that_cleared_just_before_a_run_is_announced_once():
+    """The two look-backs overlap by two hours. What held inside the overlap is in both reports."""
+    for name in ("life-platform-dlq-consumer-errors", "ingest-consecutive-failures-hevy", "site-api-content-filter-fallback"):
+        condition = CONDITIONS[name]
+        runs = [NIGHT + timedelta(hours=12 * k) for k in range(8)]
+        quiet = [(NIGHT + timedelta(hours=h, minutes=7), 0) for h in range(-30, 96)]
+        for minutes in (1, 30, 60, 119, 121, 124):
+            cleared = runs[3] - timedelta(minutes=minutes)
+            raw = {_metric(name): [*quiet, (cleared - timedelta(seconds=condition["period"]), condition["threshold"] + 1)]}
+            assert len(_announced(_series_of_runs(name, raw, runs))) == 1, (name, minutes)
+
+
+def test_a_failure_whose_datapoints_arrived_after_a_run_is_announced_by_the_next():
+    name = "life-platform-dlq-consumer-errors"
+    runs = [NIGHT + timedelta(hours=12 * k) for k in range(5)]
+    for minutes in (10, 60, 110):  # it happened, and cleared, before runs[2], which could not see it
+        at = runs[2] - timedelta(minutes=minutes)
+        raw = {_metric(name): [(at, CONDITIONS[name]["threshold"] + 1, runs[2] + timedelta(minutes=5))]}
+        assert [k for k, _ in _announced(_series_of_runs(name, raw, runs, arrivals=True))] == [3], minutes
+
+
+def _rule_history(condition, raw, first, last):
+    """Every stretch over which the rule held for windows ending at each minute of (first, last]: from
+    the definition. The state can only change when an observation enters or leaves a period, so only
+    the minutes at which one does are evaluated."""
+    period, n = condition["period"], condition["evaluation_periods"]
+    stats = {q["Id"]: q["MetricStat"] for q in condition["queries"] if "MetricStat" in q}
+    returned = next(q for q in condition["queries"] if q["ReturnData"])
+    absence = condition["treat_missing"] == "breaching"
+    seen = {i: sorted((o[0].timestamp(), o[1]) for o in raw.get(metric_key(stat["Metric"]), [])) for i, stat in stats.items()}
+    low, high = int(first.timestamp()), int(last.timestamp())
+    moments = {low} | {(int(at) // 60 + 1) * 60 + k * period for own in seen.values() for at, _ in own for k in range(n + 1)}
+
+    def value(end):
+        terms = {}
+        for i, own in seen.items():
+            inside = [v for _, v in own[bisect.bisect_left(own, (end - period,)) : bisect.bisect_left(own, (end,))]]
+            terms[i] = statistic(stats[i]["Stat"], inside) if inside else None
+        return evaluate_expression(returned["Expression"], terms) if "Expression" in returned else terms[returned["Id"]]
+
+    def breaks(v):
+        if v is None:
+            return absence
+        over = v > condition["threshold"] if condition["comparison"].startswith("Greater") else v < condition["threshold"]
+        return over or (condition["comparison"].endswith("OrEqualToThreshold") and v == condition["threshold"])
+
+    stretches, holding = [], False
+    for end in sorted(m for m in moments if low <= m <= high):
+        holds = sum(breaks(value(end - k * period)) for k in range(n)) >= condition["datapoints_to_alarm"]
+        if holds and not holding:
+            stretches.append([end, high + 60])
+        elif holding and not holds:
+            stretches[-1][1] = end  # the first minute at which it no longer held
+        holding = holds
+    return stretches
+
+
+def _observations(rng, condition, stat, first, last, late):
+    """Weeks of observations for one metric, in spells: quiet, breaching or silent, each shorter or
+    longer than the rule needs. Half the histories emit only when something is wrong."""
+    period, whole, threshold = condition["period"], condition["period"] * condition["evaluation_periods"], condition["threshold"]
+    less, absence = condition["comparison"].startswith("Less"), condition["treat_missing"] == "breaching"
+    good = threshold + 1 if less else threshold * rng.choice((0, 0.5, 0.9))
+    bad = threshold - 1 if less else threshold + 1
+    only_failures = not absence and rng.random() < 0.5
+    raw, at = [], first
+    while at < last:
+        kind = rng.choice(("quiet", "silent", "breaching"))
+        stop = at + timedelta(seconds=rng.choice((0.3, 1.1, 1.6)) * max(whole, 2400) + rng.choice((300, 5000, 40000)))
+        every = period * rng.choice((0.3, 0.9)) if stat != "SampleCount" else period / (2 * threshold)
+        every = every if kind == "breaching" and whole > period else max(every, 1200)
+        if kind == "breaching" and only_failures:  # one to five of them, then nothing
+            raw += [(at + timedelta(seconds=rng.uniform(0, period)), rng.choice((threshold, bad))) for _ in range(rng.choice((1, 2, 5)))]
+        while kind != "silent" and not only_failures and at < stop:
+            raw.append((at, bad if kind == "breaching" else good))
+            at += timedelta(seconds=every * rng.uniform(0.9, 1.1))
+        at = max(at, stop)
+    if late:
+        raw = [(at, v, at + timedelta(minutes=rng.choice((0, 1, 30, 110)))) for at, v in raw]
+    return sorted(raw)
+
+
+def _announcement_offenders(name, rng, late=False, together=False):
+    """(what is wrong, how many true onsets were checked) for one random history of one condition."""
+    condition = CONDITIONS[name]
+    weeks = 6 if condition["period"] * condition["evaluation_periods"] > 3 * 86400 else 3
+    start = NIGHT - timedelta(days=2)
+    runs = [start + timedelta(hours=12 * k, minutes=rng.choice((0, 0, 1, 4))) for k in range(weeks * 14)]
+    runs = [at + timedelta(hours=1 if k > weeks * 7 and not late else 0) for k, at in enumerate(runs)]  # the night the clock goes back
+    lead = timedelta(seconds=condition["period"] * (condition["evaluation_periods"] + 2))
+    stats = {metric_key(q["MetricStat"]["Metric"]): q["MetricStat"]["Stat"] for q in condition["queries"] if "MetricStat" in q}
+    raw = {key: _observations(rng, condition, stat, start - lead, runs[-1], late) for key, stat in stats.items()}
+    if together:  # an expression over two metrics that go wrong at the same time
+        raw = dict.fromkeys(raw, next(iter(raw.values())))
+    begun, over = int(audit.aligned(runs[0]).timestamp()), int(audit.aligned(runs[-1]).timestamp())
+    history = _rule_history(condition, raw, runs[0] - timedelta(hours=registry.LOOKBACK_HOURS), audit.aligned(runs[-1]))
+    told = [(k, int(at.timestamp())) for k, at in _announced(_series_of_runs(name, raw, runs, arrivals=late))]
+    over -= 7200 if late else 0  # a datapoint that arrives after the last run is the next one's
+    step, spot = audit.grid_of(condition).step, audit.blind_spot_seconds(condition)
+    wrong, checked = [], 0
+    for k, at in told:
+        if not any(a <= at < (b if late else a + step) for a, b in history):
+            wrong.append(
+                f"{name}: run {k} announced {audit._iso(utc(1970, 1, 1) + timedelta(seconds=at))}, where the rule did not begin to hold"
+            )
+    for index, (a, b) in enumerate(history):
+        cleared_before = a - history[index - 1][1] if index else step
+        cleared_after = history[index + 1][0] - b if index + 1 < len(history) else step
+        if a <= begun or b - a < spot or a + spot > over or min(cleared_before, cleared_after) < step:
+            continue  # the first run's baseline, or shorter than the stated blind spot
+        checked += 1
+        telling = {k for k, at in told if a <= at < b}
+        if late and telling:  # datapoints still on their way can split what stands, for the alarm too
+            telling = {k for k, at in told if a <= at < b and (k == min(telling) or at < int(runs[k].timestamp()) - 7200)}
+        if len(telling) != 1 or (not late and sum(a <= at < b for _, at in told) != 1):
+            wrong.append(f"{name}: held {(b - a) // 60} min, announced by runs {sorted(telling)}")
+    return wrong, checked
+
+
+def test_every_real_transition_is_announced_exactly_once():
+    """For every rule shape the stacks declare, over weeks of runs: no missed onset, no duplicate."""
+    rng = random.Random(67471)
+    offenders, unexercised, total = [], [], 0
+    for name in _shapes():
+        checked = 0
+        for case in range(12):
+            if case >= 2 and checked >= 3:
+                break  # few transitions fit in one history of a week-long window: those shapes get more
+            wrong, count = _announcement_offenders(name, rng, together=case % 2 == 1)
+            offenders, checked = offenders + wrong, checked + count
+        total += checked
+        if not checked:
+            unexercised.append(name)
+    assert not offenders, "\n".join(offenders)
+    assert not unexercised and total >= 300, (unexercised, total)
+
+
+def test_every_transition_is_announced_once_when_datapoints_arrive_late():
+    """Up to 110 minutes late, which the two-hour overlap of two look-backs covers. (On the one night a year
+    that runs are 13 hours apart the overlap is an hour.)"""
+    rng = random.Random(67472)
+    offenders, total = [], 0
+    for name in _shapes():
+        condition = CONDITIONS[name]
+        if (
+            condition["treat_missing"] == "breaching"
+            or not condition["comparison"].startswith("Greater")
+            or not audit.grid_of(condition).rolled
+        ):
+            continue  # a late datapoint can end such a rule, or lower a percentile: the early reading was true when made
+        wrong, count = _announcement_offenders(name, rng, late=True)
+        offenders, total = offenders + wrong, total + count
+    assert not offenders, "\n".join(offenders)
+    assert total >= 50, total

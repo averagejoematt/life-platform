@@ -225,7 +225,7 @@ def test_a_blip_inside_the_lookback_is_still_a_finding():
     result = audit.evaluate(condition, {blip: 5.0}, end)
     assert result["breached"] is True and result["breaching_now"] is False
     # The first minute-step window that holds the datapoint's own minute.
-    assert result["first_breach_at"] == result["onset_at"] == (end - timedelta(hours=6, minutes=-1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert result["first_breach_at"] == result["stretches"][0][0] == (end - timedelta(hours=6, minutes=-1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def test_a_blip_older_than_the_lookback_is_not_a_finding():
@@ -350,6 +350,21 @@ def test_a_run_that_could_not_read_its_conditions_is_not_a_completed_run():
         c for c in registry.CHECKS if len(registry.alarms_of(c)) <= allowed and not any(map(registry.is_critical, registry.alarms_of(c)))
     )
     assert _completed(_report_with(registry.alarms_of(alone))) == 0
+
+
+def test_a_condition_unreadable_twice_in_a_row_ends_the_allowance():
+    routine = [n for n in registry.alarms_of("A-ERR") if not registry.is_critical(n)][:2]
+
+    def after(errored, previous):
+        return audit.compare_with_previous(_report_with(errored), previous, previous is not None, CONDITIONS)
+
+    first = after(routine, None)
+    assert _completed(first) == 1
+    second = after(routine[1:], first)
+    assert _completed(second) == 0 and second["verdict"]["incomplete_because"] == [f"not readable in two runs in a row: {routine[1]}"]
+    assert _completed(after(routine[1:], second)) == 0  # for as long as it lasts
+    assert _completed(after(routine[:1], second)) == 1  # a different one starts its own allowance
+    assert _completed(after([], second)) == 1
 
 
 # ── new against standing ───────────────────────────────────────────────────────
