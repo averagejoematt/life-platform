@@ -2,7 +2,7 @@
 """deploy/check_monitoring_profile.py — the monitoring profile's synth contract (#6747).
 
 WHAT IT PROVES, by synthesizing the CDK app (offline: the app makes no lookups, no AWS)
-  default        the tree with no setting. Every alarm the registry names as replaced is there.
+  default        the tree with the audit off. Every alarm the registry names as replaced is there.
   shadow + full  the audit's own resources are built. Every alarm of the default tree is
                  BYTE-IDENTICAL, the only alarms added are the audit's two, and nothing else
                  is removed from any template.
@@ -364,13 +364,15 @@ def specs_findings(default: dict[str, dict], shadow_full: dict[str, dict]) -> li
 # ── driver ─────────────────────────────────────────────────────────────────────
 
 SHADOW = {registry.AUDIT_CONTEXT_KEY: registry.AUDIT_SHADOW}
+#: Every tree names BOTH settings, so the verdict does not depend on which one cdk.json selects today.
+AUDIT_OFF = {registry.AUDIT_CONTEXT_KEY: registry.AUDIT_OFF, registry.PROFILE_CONTEXT_KEY: registry.FULL}
 SHADOW_FULL = {**SHADOW, registry.PROFILE_CONTEXT_KEY: registry.FULL}
 SHADOW_AUDIT = {**SHADOW, registry.PROFILE_CONTEXT_KEY: registry.AUDIT}
-AUDIT_ALONE = {registry.PROFILE_CONTEXT_KEY: registry.AUDIT}
+AUDIT_ALONE = {registry.AUDIT_CONTEXT_KEY: registry.AUDIT_OFF, registry.PROFILE_CONTEXT_KEY: registry.AUDIT}
 
 
 def run(work: Path, write: bool = False, base_dir: Path | None = None) -> list[str]:
-    default = load_templates(synth(work / "default"))
+    default = load_templates(synth(work / "default", AUDIT_OFF))
     shadow_full = load_templates(synth(work / "shadow_full", SHADOW_FULL))
     findings: list[str] = []
     if write:
