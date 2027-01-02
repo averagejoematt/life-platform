@@ -1341,6 +1341,7 @@ def _run_ai_coach_pipeline(
     _roster, _held_domains = _cadence.plan(pacific_today(), narrative_run.roster(ai_calls))
     if not _roster:
         logger.info(_cadence.skip_line(pacific_today()))
+    _roster = narrative_run.scheduled_roster(_roster, table, pacific_today(), dry_run=not persist, logger=logger)  # #6748: one at a time
     for _cid, _text in narrative_run.run_roster(_roster, _held_domains, data, profile, ai_calls, logger).items():
         result[f"{_cid}_coach_v2_text"] = _text  # every roster id has its pre-declared key above
 
@@ -1518,9 +1519,8 @@ def lambda_handler(event, context):
 
     # #2860 in-flight guard (daily_brief_lock.py) — claims a lease BEFORE
     # fetch_profile/any AI call, so a duplicate sync-invoke retry costs nothing.
-    # #6748: an on-demand run claims its own lease, so it can never make the scheduled brief read as in flight.
-    _lease = f"narratives-{yesterday}" if _on_demand else yesterday
-    if not acquire_daily_brief_lock(_lease, _dry_run, _g={"table": table, "logger": logger}):
+    # #6748: an on-demand run is not a brief; it claims the day's roster instead (coach/narrative_run.py).
+    if not _on_demand and not acquire_daily_brief_lock(yesterday, _dry_run, _g={"table": table, "logger": logger}):
         logger.warning("[#2860] daily-brief %s dry_run=%s already in flight — skipping", yesterday, _dry_run)
         return {"statusCode": 200, "body": f"Daily brief for {yesterday} (dry_run={_dry_run}) already in flight — skipped"}
 
@@ -1960,9 +1960,11 @@ def lambda_handler(event, context):
             data,
             profile,
             day=pacific_today(),
+            table=table,
             ai_calls=ai_calls,
             lambda_client_factory=boto3.client,
             persist=dry_run.persistence_enabled(event, demo_mode),
+            force=event.get(narrative_run.FORCE_KEY) is True,
             logger=logger,
         )
 

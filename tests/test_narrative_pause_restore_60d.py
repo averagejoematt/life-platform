@@ -1,13 +1,15 @@
 """tests/test_narrative_pause_restore_60d.py — sixty synthetic days: normal, paused, restored (#6748).
 
-The real producer stage (`daily_brief_lambda._run_ai_coach_pipeline`), the real Sunday and dispute handlers, the real ask
-grader and the real digest dead-man run once a day for sixty days against one in-memory table. Only the parameter moves:
+The real producer stage (`daily_brief_lambda._run_ai_coach_pipeline`), the real Sunday and dispute handlers, the real
+`coach_prediction_evaluator.lambda_handler` (its own fetch, record, grading and tally) and the real digest dead-man run
+once a day for sixty days against one in-memory table, the evaluator hours before the brief as scheduled. Only the parameter moves:
 days 1-15 normal, 16-45 paused, 46-60 restored. The walk is repeated for every way the narratives can be paused, for the
 weekly mode, and for a pause that ends by its own expiry.
 
 Held for each: no narrative call inside the pause while the short daily pieces run on all sixty days; the first narrative
 after it is dated its own day, with all seven coaches, and nothing is ever dated inside the pause; no catch-up run; every
-row that existed before the pause is byte-identical at the end of it; no ask closes or ages.
+row that existed before the pause is byte-identical at the end of it; no ask closes or ages, and one that was at its
+limit when the pause began outlives the restore until its coach has written.
 
 No AWS, no model, no live clock: the calls are mocks that write the row the state updater would, and the reader's clock is
 set for each day. The sixty days start on a Monday. They end on a Thursday.
@@ -18,7 +20,6 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
-import logging
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -30,11 +31,10 @@ for _p in (ROOT / "lambdas", ROOT / "tests"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from coach import commitment_grading as cg, narrative_cadence as nc  # noqa: E402
-from narrative_mode_fakes import Profile, document  # noqa: E402
-from test_narrative_stop_6395 import NARRATIVE_ASK, Table, _narrative  # noqa: E402
+from coach import commitment_grading as cg, narrative_cadence as nc, narrative_pause_record as npr  # noqa: E402
+from narrative_mode_fakes import DayTable, Profile, document  # noqa: E402
+from test_narrative_stop_6395 import NARRATIVE_ASK, _narrative  # noqa: E402
 
-LOG = logging.getLogger("test-6748-60d")
 FIRST = dt.date(2026, 3, 2)
 DAYS = [(FIRST + dt.timedelta(days=i)).isoformat() for i in range(60)]
 PAUSE, RESTORE = DAYS[15], DAYS[45]  # Tuesday 2026-03-17 and Thursday 2026-04-16
@@ -69,10 +69,16 @@ class Walk:
     def __init__(self, monkeypatch, changes):
         import daily_brief_lambda as brief
         from ai import budget_guard
-        from coach import coach_history_summarizer as summarizer, inter_coach_dialogue_lambda as dialogue, lead_daily_read
+        from coach import (
+            coach_history_summarizer as summarizer,
+            coach_prediction_evaluator as evaluator,
+            dispute_docket,
+            inter_coach_dialogue_lambda as dialogue,
+            lead_daily_read,
+        )
         from operational import ensemble_digest_qa
 
-        self.brief, self.summarizer, self.dialogue = brief, summarizer, dialogue
+        self.brief, self.summarizer, self.dialogue, self.evaluator = brief, summarizer, dialogue, evaluator
         self.changes, self.profile, self.day = changes, Profile(monkeypatch), DAYS[0]
         self.narratives: list = []  # (day, coach) per long narrative generated
         self.sundays: list = []
@@ -81,11 +87,12 @@ class Walk:
         self.fan_out: list = []
         seed = [
             {"pk": "COACH#sleep_coach", "sk": "COMMITMENT#c1", "created_date": DAYS[10], "window_days": 7, "status": "pending"},
+            {"pk": "COACH#sleep_coach", "sk": "COMMITMENT#c2", "created_date": DAYS[1], "window_days": 7, "status": "pending"},
             {"pk": "COACH#sleep_coach", "sk": "COMPRESSED#latest", "summary": "synthetic state", "phase": "experiment"},
             {"pk": "COACH#sleep_coach", "sk": "STANCE#latest", "stance": "synthetic stance", "phase": "experiment"},
             {"pk": "COACH#sleep_coach", "sk": "PERSONALITY#v1", "voice": "synthetic voice"},
         ]
-        self.table = Table([{**r, "text": NARRATIVE_ASK} if "COMMITMENT#" in r["sk"] else r for r in seed])
+        self.table = DayTable([{**r, "text": NARRATIVE_ASK} if "COMMITMENT#" in r["sk"] else r for r in seed])
 
         for coach in COACHES:
             monkeypatch.setattr(brief.ai_calls, f"call_{coach}_coach_v2", lambda _d, _p, coach=coach: self._write(coach))
@@ -98,15 +105,20 @@ class Walk:
         boto = MagicMock()
         boto.client.return_value.invoke.side_effect = self._invoke
         monkeypatch.setattr(brief, "boto3", boto)
+        monkeypatch.setattr(brief, "table", self.table)
         monkeypatch.setattr(brief, "_daily_brief_ai_allowed", lambda: True)
         monkeypatch.setattr(lead_daily_read, "run", lambda *_a, **_k: "stubbed")
-        for module in (brief, summarizer, dialogue):
+        for module in (brief, summarizer, dialogue, evaluator):
             monkeypatch.setattr(module, "pacific_today", lambda: self.day)
         monkeypatch.setattr(budget_guard, "current_tier", lambda: 0)
         monkeypatch.setattr(summarizer, "table", self.table)
         monkeypatch.setattr(summarizer, "_presence_signal", lambda: self.sundays.append(self.day))
         monkeypatch.setattr(summarizer, "_absent_coaches", lambda *_a, **_k: {})
         monkeypatch.setattr(dialogue, "table", self.table)
+        monkeypatch.setattr(evaluator, "table", self.table)
+        monkeypatch.setattr(dispute_docket, "table", self.table)
+        monkeypatch.setattr(evaluator, "_cw", MagicMock())
+        monkeypatch.setattr(evaluator, "_lambda_client", MagicMock())
         monkeypatch.setattr(dialogue, "load_influence_weights", lambda: self.disputes.append(self.day) or {})
         monkeypatch.setattr(ensemble_digest_qa, "EXPERIMENT_START_DATE", DAYS[0])
 
@@ -137,6 +149,7 @@ class Walk:
         from operational import ensemble_digest_qa as edq
         from operational.qa_check import CONTENT_TRUTH, Check
 
+        assert self.evaluator.lambda_handler({}, None)["statusCode"] == 200
         self.brief._run_ai_coach_pipeline(
             data={"date": self.day, "journal_entries": [{"raw_text": "synthetic"}]},
             profile={"goal_weight_lbs": 185},
@@ -154,26 +167,11 @@ class Walk:
             self.summarizer.lambda_handler({"coach_ids": []}, None)
         if weekday == 1:
             self.dialogue.lambda_handler({}, None)
-        ask = self.table.store[("COACH#sleep_coach", "COMMITMENT#c1")]
-        asks = [dict(ask)] if ask["status"] == "pending" else []
-
-        def lapse(c, status, reason, today):
-            self.table.store[(c["pk"], c["sk"])].update(status=status, resolved_date=today)
-
-        applied = cg.evaluate(
-            asks,
-            self.day,
-            {},
-            directional=None,
-            observations=None,
-            update_status=lapse,
-            min_observations=3,
-            expiry_multiplier=2,
-            stood_down=cg.stood_down_days(self.table, asks, self.day, LOG),
-        )["applied"]
-        cg.write_tally(self.table, asks, applied, self.day, LOG)
         moment = dt.datetime.fromisoformat(f"{self.day}T20:30:00+00:00")
         self.monitor[self.day] = edq.check_ensemble_digest_liveness(self.table, Check, CONTENT_TRUTH, lambda: moment)[0]
+
+    def closed_on(self, ask):
+        return self.table.store[("COACH#sleep_coach", f"COMMITMENT#{ask}")].get("outcome_date")
 
     def narrative_days(self):
         return sorted({d for d, _c in self.narratives})
@@ -208,15 +206,17 @@ def test_a_pause_spends_nothing_keeps_everything_and_resumes_from_the_current_da
     dated = {sk.split("#")[1] for _pk, sk in walk.table.store if sk.startswith(("OUTPUT#", "CYCLE#"))}
     assert not dated & set(inside)
 
-    # 4. every row from before the pause is unchanged at its end (the daily tally is the grader's own and is rewritten)
+    # 4. every row from before the pause is unchanged at its end (the grader's daily tally and its record of the pause aside)
     def kept(store):
-        return {k: v for k, v in store.items() if k != (cg.ROLLUP_PK, cg.ROLLUP_SK)}
+        return {k: v for k, v in store.items() if k not in ((cg.ROLLUP_PK, cg.ROLLUP_SK), (npr.PK, npr.SK))}
 
     assert kept(walk.before) == kept(walk.after)
 
-    # 5. the ask: open throughout, then 15 days old counting only days a coach could have followed up
-    ask = walk.table.store[("COACH#sleep_coach", "COMMITMENT#c1")]
-    assert ask["resolved_date"] == DAYS[10 + 15 + len(inside)] and ask["resolved_date"] > RESTORE
+    # 5. the asks: open throughout. c1 then lapses 15 days old, counting only days a coach could have followed up. c2 was
+    # at its limit when the pause began: it is still open when the grader runs on the restore day, hours before the first
+    # narrative, and lapses the day after its coach has written.
+    assert walk.closed_on("c1") == DAYS[10 + 15 + len(inside)] > RESTORE
+    assert walk.closed_on("c2") == DAYS[46]
 
     # 6. the monitor: paused while paused, never failed, itself again after
     states = {d: ("paused" if c.paused else "ok" if c.passed else "FAIL") for d, c in walk.monitor.items()}
@@ -234,12 +234,12 @@ def test_the_weekly_mode_writes_mondays_only_and_pauses_nothing(monkeypatch):
     assert walk.narrative_days() == _expected("weekly")
     assert walk.sundays == [d for d in DAYS if dt.date.fromisoformat(d).weekday() == 6]
     assert {c.paused for c in walk.monitor.values()} == {False} and all(c.passed for c in walk.monitor.values())
-    assert walk.table.store[("COACH#sleep_coach", "COMMITMENT#c1")]["resolved_date"] == DAYS[25]  # an ordinary lapse
+    assert (walk.closed_on("c1"), walk.closed_on("c2")) == (DAYS[25], DAYS[16])  # ordinary lapses
 
 
 def test_with_the_parameter_absent_the_sixty_days_are_the_committed_cadence(monkeypatch):
     """The control: the same walk with no parameter is Mondays and Thursdays, and leaves no trace of this feature."""
     walk = Walk(monkeypatch, {}).run()
     assert walk.narrative_days() == _expected("full") and not any(nc.paused(d) for d in DAYS)
-    assert cg.STOOD_DOWN_FIELD not in walk.table.store[(cg.ROLLUP_PK, cg.ROLLUP_SK)]
-    assert walk.table.store[("COACH#sleep_coach", "COMMITMENT#c1")]["resolved_date"] == DAYS[25]
+    assert (npr.PK, npr.SK) not in walk.table.store
+    assert (walk.closed_on("c1"), walk.closed_on("c2")) == (DAYS[25], DAYS[16])

@@ -91,6 +91,7 @@ def _mock_ai_calls(monkeypatch, m):
         monkeypatch.setattr(m.ai_calls, name, MagicMock(return_value="mock text"))
     # Prevent any real network/AWS call from the ensemble-digest kick-off.
     monkeypatch.setattr(m, "boto3", MagicMock())
+    monkeypatch.setattr(m, "table", MagicMock())
 
 
 # ══════════════════════════════════════════════════════════════════════════════

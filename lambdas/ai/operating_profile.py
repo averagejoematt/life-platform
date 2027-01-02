@@ -480,6 +480,11 @@ def load() -> Optional[dict]:
     return _cache["doc"]
 
 
+def read_fault() -> str:
+    """Why this process's last read of the parameter gave no valid document; "" when it did, or when there is none."""
+    return "" if _cache["reason"] == ABSENT_REASON else str(_cache["reason"])
+
+
 def state(now: Optional[datetime] = None) -> State:
     """The state in force now."""
     return resolve(load(), now or datetime.now(timezone.utc))

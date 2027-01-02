@@ -1531,8 +1531,8 @@ class TestHandlerDispatch:
             brief.lambda_handler({}, None)
 
     def test_an_on_demand_narrative_run_writes_the_narratives_and_nothing_else_of_the_brief(self, handler_env, monkeypatch):
-        """#6748. Mutations: `_persist` without `not _on_demand` writes the public files; the shared lease key would make
-        the scheduled brief read as in flight; the send-ledger check would refuse the run on a day the brief went out."""
+        """#6748. Mutations: `_persist` without `not _on_demand` writes the public files; taking the brief's lease would
+        make the scheduled brief read as in flight; the send-ledger check would refuse the run on a day the brief went out."""
         r = computed_row()
         handler_env["table"].store[(r["pk"], r["sk"])] = r
         monkeypatch.setattr(handler_env["budget_guard"], "current_tier", lambda: 0)
@@ -1541,11 +1541,46 @@ class TestHandlerDispatch:
         monkeypatch.setattr(brief.send_ledger, "already_sent", lambda *_a, **_k: pytest.fail("read the brief's send record"))
         for name in ("sleep", "nutrition", "mind", "physical", "glucose", "labs", "explorer"):
             monkeypatch.setattr(brief.ai_calls, f"call_{name}_coach_v2", lambda *_a, name=name: ran.append(name) or "text")
+        from narrative_mode_fakes import DayTable
+
+        claims, table = DayTable([]), handler_env["table"]  # this file's table ignores conditions; the claim lives on them
+        for op in ("put_item", "update_item"):
+            monkeypatch.setattr(table, op, getattr(claims, op))
         out = brief.lambda_handler({"narratives_on_demand": True}, None)
         assert len(ran) == 7 and out["written"] == sorted(ran) and out["ensemble_digest"]
-        assert leases == [f"narratives-{YESTERDAY}"]
+        assert leases == []
+        again = brief.lambda_handler({"narratives_on_demand": True}, None)
+        assert again["skipped"] == "already_claimed" and len(ran) == 7
+        assert brief.lambda_handler({"narratives_on_demand": True, "force": "yes"}, None)["skipped"] == "already_claimed"
+        assert brief.lambda_handler({"narratives_on_demand": True, "force": True}, None)["written"] and len(ran) == 14
         assert handler_env["ses"].sent == [] and handler_env["html"].calls == []
         assert handler_env["public_stats"].calls == [] and handler_env["writers"].dashboard == []
+
+    @pytest.mark.parametrize("stop", ["sick_day", "budget_tier"])
+    def test_an_on_demand_run_asks_no_coach_on_a_sick_day_or_past_the_budget(self, handler_env, monkeypatch, stop):
+        from health import sick_day_checker
+
+        monkeypatch.setattr(handler_env["budget_guard"], "current_tier", lambda: 3 if stop == "budget_tier" else 0)
+        if stop == "sick_day":
+            monkeypatch.setattr(sick_day_checker, "check_sick_day", lambda *_a, **_k: {"reason": "synthetic"})
+        for name in ("sleep", "nutrition", "mind", "physical", "glucose", "labs", "explorer"):
+            monkeypatch.setattr(brief.ai_calls, f"call_{name}_coach_v2", lambda *_a: pytest.fail("a coach was asked"))
+        assert brief.lambda_handler({"narratives_on_demand": True}, None)["skipped"] == stop
+        assert handler_env["ses"].sent == []
+
+    @pytest.mark.parametrize("event,persist", [({}, True), ({"dry_run": True}, False), ({"demo_mode": True}, False)])
+    def test_an_on_demand_run_computes_without_storing_and_passes_a_dry_run_on(self, handler_env, monkeypatch, event, persist):
+        """No pre-computed row, so the handler grades inline; what it computes is not the request's to store."""
+        from coach import narrative_run
+
+        for writer in ("store_day_grade", "store_habit_scores"):
+            monkeypatch.setattr(brief, writer, lambda *_a, **_k: written.append(1))
+        written, seen = [], []
+        monkeypatch.setattr(brief, "compute_day_grade", lambda *_a: (80, "B", {}, {}))
+        monkeypatch.setattr(handler_env["budget_guard"], "current_tier", lambda: 0)
+        monkeypatch.setattr(narrative_run, "run_on_demand", lambda *_a, **kw: seen.append(kw["persist"]) or {"ran": True})
+        assert brief.lambda_handler({"narratives_on_demand": True, **event}, None) == {"ran": True}
+        assert seen == [persist] and written == []
 
     def test_the_regrade_branch_never_sends_mail(self, handler_env, monkeypatch):
         monkeypatch.setattr(brief, "compute_day_grade", lambda d, p: (80, "B", {}, {}))

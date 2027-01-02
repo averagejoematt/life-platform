@@ -9,13 +9,31 @@ switch is on. In `consolidated` and `off` it is refused before anything is read.
 steps, so the coaches read the same facts as on a scheduled day, and it stops after the narratives and their ensemble
 digest: no email is sent, no score, habit or guidance row is written, and the send record of the real brief is neither
 read nor changed. It writes for today only. Nothing missed during a pause is generated.
+
+ONE ROSTER AT A TIME. Both callers claim the day's row (``CLAIM_PK / NARRATIVES#<day>#<dry run>``) with one conditional write
+immediately before the first coach, so whichever comes second knows:
+  * a request finds any claim for today, running or finished, scheduled or asked for: refused. ``{"force": true}`` beside
+    the request overrides a finished one, never one that is running;
+  * the scheduled stage finds a request running: it writes no narratives (the request is writing them, for the same day) and the
+    brief goes out with its short daily pieces. It is never stopped by a finished request or by its own earlier attempt.
+A claim runs out after ``LEASE_S``, longer than the function can live, so a killed run blocks nobody for good. When the
+claim cannot be written, the scheduled stage proceeds as it always has and a request is refused.
 """
 
 from __future__ import annotations
 
+import time
 from typing import Any, Mapping, Optional
 
+from botocore.exceptions import ClientError
+
 EVENT_KEY = "narratives_on_demand"
+FORCE_KEY = "force"
+
+CLAIM_PK = "SYSTEM#daily-brief-lock"  # the brief's own lock partition; the sort keys do not meet
+SCHEDULED, REQUEST = "scheduled", "request"
+LEASE_S = 1200  # past the daily-brief function's 900 s limit, as the brief's own lease
+_KEEP_S = 3 * 86400  # the table's TTL sweeps the row away some days after the day it is about
 
 
 def requested(event: Mapping[str, Any]) -> bool:
@@ -32,6 +50,47 @@ def refusal(logger) -> Optional[dict]:
     mode = operating_profile.mode(cat.COACH_NARRATIVES)
     logger.info(f"[coach-cadence] on-demand narratives refused: the operating profile does not accept them (mode {mode})")
     return {"statusCode": 200, "skipped": "operating_profile", "key": cat.COACH_NARRATIVES, "mode": mode}
+
+
+def _claim_key(day: str, dry_run: bool) -> dict:
+    return {"pk": CLAIM_PK, "sk": f"NARRATIVES#{day}#{bool(dry_run)}"}
+
+
+def claim(table, day: str, holder: str, *, dry_run: bool, logger, force: bool = False) -> bool:
+    """Claim the roster of `day` for `holder`. True: this run may write it (module docstring: who gives way to whom)."""
+    now = int(time.time())
+    if holder == SCHEDULED:
+        free = "attribute_not_exists(pk) OR claimed_by = :holder OR lease_until < :now"
+    else:
+        free = "attribute_not_exists(pk) OR lease_until < :now" if force else "attribute_not_exists(pk)"
+    values: dict = {":holder": holder, ":now": now}
+    try:
+        table.put_item(
+            Item={**_claim_key(day, dry_run), "claimed_by": holder, "lease_until": now + LEASE_S, "ttl": now + _KEEP_S},
+            ConditionExpression=free,
+            **({"ExpressionAttributeValues": {k: v for k, v in values.items() if k in free}} if ":" in free else {}),
+        )
+        return True
+    except Exception as e:  # noqa: BLE001 — told apart below; a broken claim must not cost the brief its narratives
+        if isinstance(e, ClientError) and e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            logger.info(f"[coach-cadence] the {holder} narratives of {day} give way: the day's roster is already claimed")
+            return False
+        logger.error(f"[coach-cadence] the claim on the narratives of {day} could not be written ({holder}): {e}")
+        return holder == SCHEDULED
+
+
+def release(table, day: str, *, dry_run: bool, logger) -> None:
+    """End a claim's lease. The row stays: it is what refuses a second request for the day."""
+    try:
+        table.update_item(Key=_claim_key(day, dry_run), UpdateExpression="SET lease_until = :done", ExpressionAttributeValues={":done": 0})
+    except Exception as e:  # noqa: BLE001 — the lease runs out by itself
+        logger.warning(f"[coach-cadence] the claim on the narratives of {day} was not released, it expires by itself: {e}")
+
+
+def scheduled_roster(to_run: list, table, day: str, *, dry_run: bool, logger) -> list:
+    """The roster the scheduled stage may run: `to_run`, or nothing while a request is writing the same day's narratives.
+    A day without a roster claims nothing."""
+    return to_run if to_run and claim(table, day, SCHEDULED, dry_run=dry_run, logger=logger) else []
 
 
 def roster(ai_calls) -> list:
@@ -69,13 +128,20 @@ def run_roster(to_run: list, held: set, data: dict, profile: dict, ai_calls, log
     return texts
 
 
-def run_on_demand(data: dict, profile: dict, *, day: str, ai_calls, lambda_client_factory, persist: bool, logger) -> dict:
-    """The roster for `day` and its ensemble digest, and nothing else of the brief."""
+def run_on_demand(
+    data: dict, profile: dict, *, day: str, table, ai_calls, lambda_client_factory, persist: bool, force: bool, logger
+) -> dict:
+    """The roster for `day` and its ensemble digest, and nothing else of the brief. Refused when the day is claimed."""
     from coach import narrative_cadence
 
-    ai_calls._comp_results_cache = None  # one computation per run, as the scheduled stage does
-    held: set = set()
-    texts = run_roster(roster(ai_calls), held, data, profile, ai_calls, logger)
-    written = sorted(cid for cid, text in texts.items() if text)
-    digest = narrative_cadence.fan_out_ensemble(lambda_client_factory, persist, day, bool(written), logger)
-    return {"statusCode": 200, "narratives_on_demand": day, "written": written, "held": sorted(held), "ensemble_digest": digest}
+    if not claim(table, day, REQUEST, dry_run=not persist, logger=logger, force=force):
+        return {"statusCode": 200, "skipped": "already_claimed", "day": day}
+    try:
+        ai_calls._comp_results_cache = None  # one computation per run, as the scheduled stage does
+        held: set = set()
+        texts = run_roster(roster(ai_calls), held, data, profile, ai_calls, logger)
+        written = sorted(cid for cid, text in texts.items() if text)
+        digest = narrative_cadence.fan_out_ensemble(lambda_client_factory, persist, day, bool(written), logger)
+        return {"statusCode": 200, "narratives_on_demand": day, "written": written, "held": sorted(held), "ensemble_digest": digest}
+    finally:
+        release(table, day, dry_run=not persist, logger=logger)

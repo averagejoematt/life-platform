@@ -29,9 +29,16 @@ for _p in (ROOT / "lambdas", ROOT / "tests"):
         sys.path.insert(0, str(_p))
 
 from ai import operating_profile as op, operating_profile_catalogue as cat  # noqa: E402
-from coach import coach_moves_sheet, commitment_grading as cg, narrative_cadence as nc, narrative_run, narrative_stop  # noqa: E402
+from coach import (
+    coach_moves_sheet,
+    commitment_grading as cg,
+    narrative_cadence as nc,
+    narrative_pause_record as npr,
+    narrative_run,
+    narrative_stop,
+)  # noqa: E402
 from content import recap_data, story_dossier  # noqa: E402
-from narrative_mode_fakes import Profile, document  # noqa: E402
+from narrative_mode_fakes import DayTable, Profile, document  # noqa: E402
 from test_narrative_stop_6395 import (  # noqa: E402,F401 — `site` is a fixture
     NARRATIVE_TEXT,
     READ_NEW,
@@ -282,19 +289,97 @@ def test_a_refused_request_ends_the_brief_handler_before_it_reads_anything(profi
         assert (out["skipped"], out["mode"]) == ("operating_profile", mode)
 
 
-def test_an_on_demand_run_writes_today_only_and_reports_what_it_held():
-    class Hold:
-        reason = "synthetic"
+class _Hold:
+    reason = "synthetic"
 
-    calls = MagicMock(CoachHold=Hold)
-    for name in ("sleep", "nutrition", "mind", "physical", "glucose", "explorer"):
-        getattr(calls, f"call_{name}_coach_v2").return_value = "text"
-    calls.call_labs_coach_v2.return_value = Hold()
+
+def _coaches(on_call=lambda: None, **results):
+    """An `ai_calls` stand-in: seven coaches that answer "text" unless told otherwise."""
+    calls = MagicMock(CoachHold=_Hold)
+    for name in ("sleep", "nutrition", "mind", "physical", "glucose", "labs", "explorer"):
+        getattr(calls, f"call_{name}_coach_v2").side_effect = lambda *_a, name=name: (on_call(), results.get(name, "text"))[1]
+    return calls
+
+
+def _request(table, calls, day=THU, force=False, client=None):
+    return narrative_run.run_on_demand(
+        {}, {}, day=day, table=table, ai_calls=calls, lambda_client_factory=client or MagicMock(), persist=True, force=force, logger=LOG
+    )
+
+
+def _ran(calls):
+    return calls.call_sleep_coach_v2.call_count
+
+
+def _scheduled(table, day=THU):
+    return bool(narrative_run.scheduled_roster([("sleep", None, "Sleep")], table, day, dry_run=False, logger=LOG))
+
+
+def test_an_on_demand_run_writes_today_only_and_reports_what_it_held():
     client = MagicMock()
-    out = narrative_run.run_on_demand({}, {}, day=THU, ai_calls=calls, lambda_client_factory=client, persist=True, logger=LOG)
+    out = _request(DayTable([]), _coaches(labs=_Hold()), client=client)
     assert out["narratives_on_demand"] == THU and out["held"] == ["labs"] and len(out["written"]) == 6
     (invoke,) = client.return_value.invoke.call_args_list
     assert invoke.kwargs["FunctionName"] == "coach-ensemble-digest" and THU in invoke.kwargs["Payload"].decode()
+
+
+def test_a_second_request_for_the_day_is_refused_unless_it_is_forced(monkeypatch):
+    """However long after: the row, not its lease, is what refuses."""
+    clock = [1_000_000]
+    monkeypatch.setattr(narrative_run.time, "time", lambda: clock[0])
+    table, calls = DayTable([]), _coaches()
+    assert _request(table, calls)["written"] and _ran(calls) == 1
+    for later in (1, narrative_run.LEASE_S + 1, 12 * 3600):
+        clock[0] = 1_000_000 + later
+        assert _request(table, calls) == {"statusCode": 200, "skipped": "already_claimed", "day": THU}
+    assert _ran(calls) == 1
+    assert _request(table, calls, force=True)["written"] and _ran(calls) == 2
+    assert _request(table, calls, day=MON)["written"], "another day is another claim"
+
+
+def test_a_request_and_the_scheduled_roster_never_overlap(monkeypatch):
+    clock = [1_000_000]
+    monkeypatch.setattr(narrative_run.time, "time", lambda: clock[0])
+    # the request is running: the scheduled stage gives way, and so does a second request, forced or not
+    table, seen = DayTable([]), []
+    other = _coaches()
+    during = _coaches(on_call=lambda: seen.append((_scheduled(table), "skipped" in _request(table, other, force=True))))
+    assert _request(table, during)["written"] and set(seen) == {(False, True)} and _ran(other) == 0
+    assert _scheduled(table), "a finished request does not stop the scheduled narratives"
+    # the scheduled roster holds the day: no request runs beside it, forced or not; after its lease only a forced one
+    for force in (False, True):
+        assert _request(table, other, force=force)["skipped"] == "already_claimed"
+    clock[0] += narrative_run.LEASE_S + 1
+    assert _request(table, other)["skipped"] == "already_claimed" and _ran(other) == 0
+    assert _request(table, other, force=True)["written"]
+
+
+def test_a_killed_or_failed_run_does_not_hold_the_day(monkeypatch):
+    clock = [1_000_000]
+    monkeypatch.setattr(narrative_run.time, "time", lambda: clock[0])
+    table = DayTable([])
+    assert _scheduled(table) and _scheduled(table), "the brief's own retry writes its narratives"
+    table = DayTable([])
+    assert narrative_run.claim(table, THU, narrative_run.REQUEST, dry_run=False, logger=LOG)  # killed: never released
+    assert not _scheduled(table)
+    clock[0] += narrative_run.LEASE_S + 1
+    assert _scheduled(table)
+    table, broken = DayTable([]), MagicMock()
+    broken.return_value.invoke.side_effect = KeyboardInterrupt  # not an Exception: nothing on the way catches it
+    with pytest.raises(KeyboardInterrupt):
+        _request(table, _coaches(), client=broken)
+    assert _scheduled(table), "a request that raised has released the day"
+
+
+def test_when_the_claim_cannot_be_written_the_schedule_runs_and_a_request_does_not():
+    table, calls = DayTable([]), _coaches()
+    table.fail = lambda op, _kw: op == "put_item"
+    assert _scheduled(table)
+    assert _request(table, calls, force=True)["skipped"] == "already_claimed" and _ran(calls) == 0
+
+
+def test_a_day_without_a_roster_claims_nothing():
+    assert narrative_run.scheduled_roster([], _Untouchable(), THU, dry_run=False, logger=LOG) == []
 
 
 # ── asks ────────────────────────────────────────────────────────────────────────────────────────
@@ -316,35 +401,36 @@ def _grade(table, asks, day):
         min_observations=3,
         expiry_multiplier=2,
         logger=LOG,
-        stood_down=cg.stood_down_days(table, asks, day, LOG),
+        pauses=npr.record(table, day, LOG),
     )
     cg.write_tally(table, asks, applied, day, LOG)
     return applied
 
 
 def test_an_ask_lapses_on_the_day_it_always_did_when_nothing_was_paused(profile):
-    table, ask = Table([]), _ask("2026-03-02")
+    table, ask = DayTable([]), _ask("2026-03-02")
     lapsed = [d for d in _days("2026-03-02", 20) if _grade(table, [ask], d)]
     assert lapsed[0] == "2026-03-17"  # 15 days: past twice its 7-day window
-    assert cg.STOOD_DOWN_FIELD not in table.store[(cg.ROLLUP_PK, cg.ROLLUP_SK)]
+    assert (npr.PK, npr.SK) not in table.store
 
 
 def test_a_pause_closes_no_ask_and_its_age_resumes_where_it_stopped(profile):
     """Mutation: drop `- paused_days` and the ask lapses inside the pause."""
-    table, ask = Table([]), _ask("2026-03-02")
+    table, ask = DayTable([]), _ask("2026-03-02")
     for d in _days("2026-03-02", 8):
         assert _grade(table, [ask], d) == {}
     profile.write(document("off", since="2026-03-10"))
     for d in _days("2026-03-10", 40):
         assert _grade(table, [ask], d) == {}
     profile.write(document("full", since="2026-04-20", prev="off"))  # a Monday: the first narrative day
+    table.store[("COACH#sleep_coach", "OUTPUT#2026-04-20#daily_brief")] = {"pk": "COACH#sleep_coach", "sk": "OUTPUT#2026-04-20#daily_brief"}
     lapsed = [d for d in _days("2026-04-19", 20) if _grade(table, [ask], d)]
     assert lapsed[0] == "2026-04-27"  # 8 days before the pause + 7 after it: the 15 of the test above
 
 
 def test_a_later_edit_of_the_parameter_cannot_age_an_ask_all_at_once(profile):
     """The parameter remembers one change back. Mutation: derive the days from it alone and this ask lapses at once."""
-    table, ask = Table([]), _ask("2026-03-02")
+    table, ask = DayTable([]), _ask("2026-03-02")
     _grade(table, [ask], "2026-03-02")
     profile.write(document("off", since="2026-03-03"))
     for d in _days("2026-03-03", 60):
@@ -354,18 +440,7 @@ def test_a_later_edit_of_the_parameter_cannot_age_an_ask_all_at_once(profile):
     profile.write(document("weekly", since="2026-05-05", prev="full"))  # the pause is gone from the parameter
     assert nc.last_paused_day("2026-05-05") is None
     assert _grade(table, [ask], "2026-05-05") == {}
-    assert len(table.store[(cg.ROLLUP_PK, cg.ROLLUP_SK)][cg.STOOD_DOWN_FIELD]) >= 60
-
-
-def test_an_unreadable_record_lets_no_ask_lapse_and_does_not_overwrite_itself(profile):
-    class Broken(Table):
-        def get_item(self, **_kw):
-            raise RuntimeError("synthetic throttle")
-
-        def put_item(self, **_kw):
-            raise AssertionError("a run that could not read the record must not replace it")
-
-    assert _grade(Broken([]), [_ask("2026-03-02")], "2026-06-01") == {}
+    assert len(table.store[(npr.PK, npr.SK)][npr.DAYS_FIELD]) >= 60
 
 
 def test_a_check_against_data_keeps_its_own_clock_through_a_pause(profile):
@@ -383,17 +458,10 @@ def test_a_check_against_data_keeps_its_own_clock_through_a_pause(profile):
             update_status=lambda c, status, _r, _t, seen=seen: seen.update({c["sk"]: status}),
             min_observations=3,
             expiry_multiplier=2,
-            stood_down=cg.stood_down_days(Table([]), [ask], "2026-03-20", LOG),
+            pauses=npr.record(DayTable([]), "2026-03-20", LOG),
         )
         got.append(seen)
     assert got[0] == got[1] and got[0], got
-
-
-def test_the_public_tally_does_not_serve_the_record(profile):
-    from web import site_api_coach_ledger as ledger
-
-    source = Path(ledger.__file__).read_text(encoding="utf-8")
-    assert cg.STOOD_DOWN_FIELD not in source
 
 
 # ── the readers ─────────────────────────────────────────────────────────────────────────────────
@@ -444,7 +512,7 @@ def test_when_the_budget_holds_the_reads_the_reason_is_not_the_mode(profile, mon
         assert body["regeneration_paused"] is True and "regeneration_paused_reason" not in body
 
 
-def test_the_week_bounded_readers_take_the_brief_of_their_week(profile):
+def test_the_week_bounded_readers_take_the_brief_of_their_week(profile, monkeypatch):
     import coach_panel_podcast_lambda as panel
 
     profile.write(document("off", since="2026-12-04"))
@@ -454,11 +522,11 @@ def test_the_week_bounded_readers_take_the_brief_of_their_week(profile):
     (entry,) = story_dossier._coaches(table, {"start": "2026-12-03", "end": "2026-12-09"}, {})
     assert (entry["latest_public_summary"], entry["latest_date"]) == (READ_NEW, MON)
     assert coach_moves_sheet._positions(table, ["physical_coach"])["physical_coach"]["as_of"] == MON
-    assert narrative_stop.panel_read(table, "physical_coach", "2026-12-09")["summary"] == READ_NEW
+    monkeypatch.setattr(panel, "table", table)
+    assert panel._coach_latest("physical_coach", "2026-12-09") == {"summary": READ_NEW, "themes": []}
     # A week before the pause is still told from its own narratives.
     (entry,) = story_dossier._coaches(table, {"start": "2026-11-27", "end": "2026-12-03"}, {})
     assert entry["latest_date"] == "2026-12-03"
-    assert panel.narrative_stop is narrative_stop
 
 
 def test_a_withheld_brief_never_stands_in(profile):

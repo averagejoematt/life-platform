@@ -126,6 +126,7 @@ from coach import (  # noqa: E402  (#4585 baseline; #3553 ledger; #4541 counts; 
     evaluation_hold,  # #5607: a held row is skipped by every grading/expiry step here
     grade_corrections,
     grading_quality,  # #5533: zero-entry days, the HR regime marker, the quality flags
+    narrative_pause_record,
     prediction_count_grader,
     prediction_direction_window as direction_window,  # noqa: E402  (#4617: a direction call graded across its window)
     prereg_overdue,  # #5518: a sealed row is graded whatever its stamp; the overdue dead-man
@@ -364,7 +365,7 @@ def _commitment_observations(metric, data_cache, end_date):
     return len(_extract_metric_series(_get_source_data(source, data_cache, end_date, 30, True), key))
 
 
-def _evaluate_commitments(commitments, today_str, data_cache):
+def _evaluate_commitments(commitments, today_str, data_cache, pauses=None):
     """Grade due commitments' follow-through (#532). The loop lives in
     coach.commitment_grading (#3553); the three I/O legs are passed in, so this
     module's own `_evaluate_directional` / `_update_commitment_status` stay the live
@@ -379,7 +380,7 @@ def _evaluate_commitments(commitments, today_str, data_cache):
         min_observations=EWMA_MIN_OBSERVATIONS,
         expiry_multiplier=EXPIRY_MULTIPLIER,
         logger=logger,
-        stood_down=commitment_grading.stood_down_days(table, commitments, today_str, logger),  # #6748: a pause is not a lapse
+        pauses=pauses,
     )
 
 
@@ -1495,8 +1496,9 @@ def lambda_handler(event: dict, context) -> dict:
         commitment_stats: dict = {}
         commitment_pass_completed = False
         try:
+            pauses = narrative_pause_record.record(table, today_str, logger)  # #6748: first, and whatever the fetch returns
             commitments, commitment_corpus = _fetch_commitments()
-            commitment_stats = _evaluate_commitments(commitments, today_str, {}) if commitments else {}
+            commitment_stats = _evaluate_commitments(commitments, today_str, {}, pauses) if commitments else {}
             commitment_pass_completed = True
             # #3553: publish the tally the public scorecard reads. Written HERE, once a
             # day, rather than re-derived by /api/predictions on every request — that
