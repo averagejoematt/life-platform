@@ -31,6 +31,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any, NamedTuple
 
+from common.pacific_time import parse_day_key
+
 PK = "SYSTEM#narrative-pauses"
 SK = "DAYS#recorded"
 DAYS_FIELD = "paused_days"
@@ -43,6 +45,14 @@ LOOK_BACK_DAYS = 400
 
 #: Profile failures that do not pass by themselves: they read as the default profile unless a pause is on record.
 _LASTING_FAULTS = ("ClientError.AccessDenied", "InvalidJSON", "InvalidDocument")
+
+
+def _date(day: str) -> date:
+    """A day key as a date. Anything else raises: in `record` that ends in "not known", never in a guess."""
+    parsed = parse_day_key(day)
+    if parsed is None:
+        raise ValueError(f"not a YYYY-MM-DD day: {day!r}")
+    return parsed
 
 
 class PauseRecord(NamedTuple):
@@ -59,7 +69,7 @@ class PauseRecord(NamedTuple):
         if not self.known:
             return False
         lived_through = [d for d in self.days if created.isoformat() < d <= self.today]
-        if (date.fromisoformat(self.today) - created).days - len(lived_through) <= limit_days:
+        if (_date(self.today) - created).days - len(lived_through) <= limit_days:
             return False
         return not lived_through or self._coach_has_had_a_turn(ask, max(lived_through))
 
@@ -72,7 +82,7 @@ class PauseRecord(NamedTuple):
 
         if narrative_cadence.retired(self.today):
             return True  # the one-way stop (#6395) closes its asks by its own rule
-        day, first = date.fromisoformat(last_paused), None
+        day, first = _date(last_paused), None
         while first is None and day.isoformat() < self.today:
             day += timedelta(days=1)
             first = day.isoformat() if narrative_cadence.is_narrative_day(day) else None
@@ -112,17 +122,17 @@ def _days_to_record(today: date, newest: str, days: set) -> set:
     found: set = set()
     key = today.isoformat()
     # "" is a pause whose first day the document no longer states: it may speak only for days no run has judged yet.
-    after_newest = (date.fromisoformat(newest) + timedelta(days=1)).isoformat() if newest else ""
+    after_newest = (_date(newest) + timedelta(days=1)).isoformat() if newest else ""
     starts = [first or after_newest for first, _last in operating_profile.narrative_pauses() if first <= key]
     if starts:
         earliest = today - timedelta(days=LOOK_BACK_DAYS)
-        day = max(date.fromisoformat(min(starts)), earliest) if min(starts) else earliest
+        day = max(_date(min(starts)), earliest) if min(starts) else earliest
         while day <= today:
             if narrative_cadence.standing_down(day):
                 found.add(day.isoformat())
             day += timedelta(days=1)
     if newest in days and newest < key:
-        day = date.fromisoformat(newest) + timedelta(days=1)
+        day = _date(newest) + timedelta(days=1)
         while day < today:
             found.add(day.isoformat())
             day += timedelta(days=1)
@@ -154,7 +164,7 @@ def record(table, today_str: str, logger) -> PauseRecord:
     unknown = PauseRecord(False, frozenset(), table, today_str, logger)
     key = {"pk": PK, "sk": SK}
     try:
-        today = date.fromisoformat(today_str)
+        today = _date(today_str)
         row = table.get_item(Key={"pk": PK, "sk": SK}, ConsistentRead=True).get("Item") or {}
         days = {str(d) for d in row.get(DAYS_FIELD) or ()}
         mark = str(row.get(MARK_FIELD) or "")
