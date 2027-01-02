@@ -21,13 +21,15 @@ No clock is read: the day ranges are fixed and no document here carries an expir
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import logging
 import os
+import random
 import subprocess
 import sys
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from botocore.exceptions import ClientError
@@ -316,3 +318,127 @@ def test_a_first_read_that_fails_is_the_default_and_is_retried_soon(monkeypatch)
     assert process.read(_BAD_READS["throttled"]) is op.DEFAULT
     assert process.read(_returns(json.dumps(_STOP)), after=op._COLD_RETRY_S - 1) is op.DEFAULT
     assert process.read(_returns(json.dumps(_STOP)), after=2).all_ai == "off"
+
+
+# ── an emergency document with other faults ─────────────────────────────────────────────
+_NOW = datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc)
+_EMERGENCY = {
+    "v": 1,
+    "profile": "FULL",
+    "all_ai": "off",
+    "scheduled_ai_except_extractors": "on",
+    "on_demand_ai": "on",
+    "exceptions": [],
+    "switches_since": "2026-03-08",
+    "modes": {"coach_narratives": {"mode": "weekly", "since": "2026-03-02", "prev": "full"}, "chronicle": {"mode": "on"}},
+    "until": "2026-04-01T08:00:00Z",
+    "revert": {"profile": "FULL", "modes": {"chronicle": {"mode": "off"}}},
+    "change": {"who": "owner", "why": "stop", "made_at": "2026-03-08T20:00:00Z", "review_on": "2026-04-01"},
+}
+_DROP = object()
+_JUNK = (
+    _DROP,
+    None,
+    "",
+    "yesterday",
+    "2026-03",
+    "off",
+    0,
+    -1.5,
+    True,
+    [],
+    ["x", 1],
+    {},
+    {"x": [None]},
+    {"mode": "off", "since": "2099-01-01"},
+)
+
+
+def _paths(node, prefix=()):
+    for name, value in node.items():
+        yield prefix + (name,)
+        if isinstance(value, dict):
+            yield from _paths(value, prefix + (name,))
+
+
+def _corrupt(doc, path, junk):
+    doc = copy.deepcopy(doc)
+    at = doc
+    for step in path[:-1]:
+        at = at.get(step) if isinstance(at, dict) else None
+    if not isinstance(at, dict):
+        return doc  # an earlier corruption already replaced the parent
+    if junk is _DROP:
+        at.pop(path[-1], None)
+    else:
+        at[path[-1]] = copy.deepcopy(junk)
+    return doc
+
+
+def _read_emergency(monkeypatch, doc):
+    """What a NEW process does with this parameter body."""
+    _fresh_cache(monkeypatch)
+    monkeypatch.setattr(op, "_client", lambda: _FakeSsm(_returns(json.dumps(doc))))
+    return op.state(now=_NOW)
+
+
+def _assert_stopped(state, what, doc=_EMERGENCY):
+    assert state.all_ai == "off", what
+    assert op.still_running(state) == {cat.SCHEDULED: (), cat.ON_DEMAND: ()}, what
+    assert op.narrative_mode_in(state).paused is True, what
+    entry = (doc.get("modes") if isinstance(doc.get("modes"), dict) else {}).get("coach_narratives")
+    if isinstance(entry, dict) and "off" in (entry.get("mode"), entry.get("prev")):
+        return  # the document itself dates an earlier pause of the narratives: that is its history
+    for past in ("2025-12-01", "2026-03-01", "2026-03-07"):
+        assert op.narrative_mode_in(state, past).paused is False, (what, past)
+
+
+def test_an_emergency_stop_applies_whatever_else_in_the_document_is_wrong(monkeypatch):
+    """Every other field, at every depth, removed or replaced by junk: alone, then in random groups.
+    The stop applies in a cold process, and no day before it is rewritten."""
+    _assert_stopped(_read_emergency(monkeypatch, _EMERGENCY), "the document itself")
+    fields = [path for path in _paths(_EMERGENCY) if path != ("all_ai",)]
+    assert len(fields) > 20
+    for path in fields:
+        for junk in _JUNK:
+            doc = _corrupt(_EMERGENCY, path, junk)
+            _assert_stopped(_read_emergency(monkeypatch, doc), (path, junk), doc)
+    rng = random.Random(6748)
+    for _ in range(400):
+        doc, picks = _EMERGENCY, [(rng.choice(fields), rng.choice(_JUNK)) for _ in range(rng.randint(2, 8))]
+        for path, junk in picks:
+            doc = _corrupt(doc, path, junk)
+        _assert_stopped(_read_emergency(monkeypatch, {**doc, "sprint": 1}), picks, doc)
+    _assert_stopped(_read_emergency(monkeypatch, {"all_ai": "off"}), "nothing but the switch")
+
+
+def test_only_the_exact_switch_value_gets_that_treatment(monkeypatch):
+    for value in ("OFF", "off ", False, 0, None, ["off"]):
+        assert _read_emergency(monkeypatch, {"all_ai": value}) is op.DEFAULT, value
+        assert op._cache["reason"] == "InvalidDocument"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"until": "next week"},
+        {"until": "2026-03-09"},
+        {"revert": None},
+        {"revert": {"profile": "THRIFTY"}},
+        {"until": "2025-04-01T08:00:00Z"},  # the wrong year: before the stop was made
+        {"change": {**_EMERGENCY["change"], "made_at": "today"}},  # nothing to compare `until` with
+    ],
+)
+def test_an_expiry_that_cannot_be_trusted_never_ends_a_stop(broken, monkeypatch, caplog):
+    _fresh_cache(monkeypatch)
+    monkeypatch.setattr(op, "_client", lambda: _FakeSsm(_returns(json.dumps({**_EMERGENCY, **broken}))))
+    with caplog.at_level(logging.ERROR, logger=op.logger.name):
+        assert op.state(now=datetime(2030, 1, 1, tzinfo=timezone.utc)).all_ai == "off"
+    assert op.STOP_FAULTS_MARKER in caplog.text and "until" in caplog.text
+
+
+def test_a_sound_expiry_still_ends_a_stop_beside_another_fault(monkeypatch):
+    _fresh_cache(monkeypatch)
+    monkeypatch.setattr(op, "_client", lambda: _FakeSsm(_returns(json.dumps({**_EMERGENCY, "v": 9, "profile": "THRIFTY"}))))
+    after = op.state(now=datetime(2026, 4, 5, tzinfo=timezone.utc))
+    assert (after.source, after.all_ai, after.mode_on("chronicle")) == ("revert", "on", "off")

@@ -116,9 +116,15 @@ def schedule_rows() -> dict[str, str]:
     return {key: row["function"] for key, row in table.items()}
 
 
-def _walk(entry_file: str, branch: str = "") -> dict:
+def _plain(module: str, scope: str) -> tuple:
+    """One module has two names here: `operational.x` and `lambdas.operational.x`."""
+    return module.removeprefix("lambdas."), scope
+
+
+def _walk(entry_file: str, branch: str = "", stop_at: frozenset = frozenset()) -> dict:
     """Every (module, scope) reachable from the entry file's scopes → its parent, breadth first.
-    With `branch`, only from that one function: a name in the entry file, or `package.module.name`."""
+    With `branch`, only from that one function: a name in the entry file, or `package.module.name`.
+    The walk does not go past a function in `stop_at` (same spelling)."""
     path = os.path.join(REPO, entry_file)
     own = os.path.dirname(path)
     roots = tuple(ge.DEFAULT_ROOTS) if own in ge.DEFAULT_ROOTS else (own,) + tuple(ge.DEFAULT_ROOTS)
@@ -133,9 +139,12 @@ def _walk(entry_file: str, branch: str = "") -> dict:
         if found is None or scope not in found.scopes:
             raise LookupError(f"{entry_file}: no function {branch!r}")
         parent = {(where or module, scope): None}
+    stops = {_plain(name.rpartition(".")[0] or module, name.rpartition(".")[2]) for name in stop_at}
     queue = collections.deque(parent)
     while queue:
         cur = queue.popleft()
+        if _plain(*cur) in stops:
+            continue
         facts = ge.facts(cur[0], roots)
         if facts is None:
             continue
@@ -176,10 +185,16 @@ def branch_reach(entry_file: str, branch: str) -> tuple:
     """The call path to a model verb from ONE branch of a handler, or (). The branch itself must be
     something the handler reaches, so a renamed or unrouted function is an error, not a silent ()."""
     parent = _walk(entry_file, branch)
-    module, scope = next(iter(parent))
-    # one module has two names here: `operational.x` and `lambdas.operational.x`
-    if (module.removeprefix("lambdas."), scope) not in {(m.removeprefix("lambdas."), s) for m, s in _walk(entry_file)}:
+    if _plain(*next(iter(parent))) not in {_plain(*node) for node in _walk(entry_file)}:
         raise LookupError(f"{entry_file}: nothing in the handler reaches {branch!r}")
+    verb = next((v for v in sorted(MODEL_CALL_VERBS) if v in parent), None)
+    return tuple(_path_to(parent, verb)) if verb else ()
+
+
+@functools.lru_cache(maxsize=None)
+def handler_reach_outside(entry_file: str, named: frozenset) -> tuple:
+    """The call path from `lambda_handler` to a model verb that passes through none of `named`, or ()."""
+    parent = _walk(entry_file, "lambda_handler", named)
     verb = next((v for v in sorted(MODEL_CALL_VERBS) if v in parent), None)
     return tuple(_path_to(parent, verb)) if verb else ()
 

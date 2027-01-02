@@ -9,7 +9,7 @@ capability. Its vocabulary (keys, modes, profiles) is `ai/operating_profile_cata
      "until": null, "revert": null,
      "change": {"who": "owner", "why": "...", "made_at": "2027-01-01T20:00:00Z", "review_on": "2027-02-01"}}
 
-THE DEFAULT IS TODAY. With the parameter absent, or with no valid document ever read, every answer here is the
+THE DEFAULT IS TODAY. With the parameter absent, or with no usable document ever read, every answer here is the
 `FULL` profile: every key runs, every switch is on, coach narratives are `full`. So
 shipping this module, and later wiring callers to it, changes nothing until the parameter is
 written (`tests/test_operating_profile_default_is_today.py`).
@@ -32,6 +32,12 @@ a deleted parameter (`ParameterNotFound`) goes back to the default. A process th
 valid document has nothing to keep, so a failed FIRST read resolves to the default, AI running
 (ADR-177 says why); it is retried within seconds, not minutes.
 
+AN EMERGENCY STOP IS NEVER REFUSED. When the body is a JSON object whose `all_ai` is exactly `off`,
+the stop applies whatever else in it is wrong: a fault is logged at ERROR
+(`OPERATING_PROFILE_STOP_HAS_FAULTS`) and only the faulty part is dropped. An expiry counts as
+faulty unless `until`, `revert` and `change.made_at` are all usable and `until` is the later; the
+stop then holds until the document is corrected or replaced, and never expires by mistake.
+
 The budget tier (`ai/budget_guard.py`) is a separate, later rule and is not read here.
 
 Three states of the parameter, each named in the log:
@@ -53,8 +59,13 @@ with a `coach_narratives` entry. A `since` in the future takes effect on its day
 Switch history: a switch holds from the moment the document is read, never later, and it does not
 rewrite the days before it. Its first day is `switches_since`, or the Pacific day of
 `change.made_at` when that is not given; carry `switches_since` forward when a later edit leaves the
-switches alone. An `all_ai: off` document is never refused over a date: with no usable one, its
-first day is always the current day, so a past day reads as before the stop until the date is fixed.
+switches alone. An emergency stop with no usable date has the current day as its first day, so a
+past day reads as before the stop until the date is fixed. A profile's narrative mode with no dated
+entry (possible only in a stop) begins on that day too.
+
+The document is the only record, so replacing it replaces the history. Whatever writes it must carry
+the dates forward: `switches_since` when an edit leaves a switch off, and, when an edit lifts a stop,
+the days it held. Ending a stop with `until` and `revert` keeps them; a plain document does not.
 
 Pure functions (`validate`, `resolve`, `allowed`, `mode_on`) take the document, the state and the
 clock as arguments. Only `load` touches SSM.
@@ -90,6 +101,7 @@ ABSENT_MARKER = "OPERATING_PROFILE_ABSENT"
 ABSENT_REASON = "ParameterNotFound"
 UNREADABLE_MARKER = "OPERATING_PROFILE_UNREADABLE"
 KEPT_MARKER = "OPERATING_PROFILE_KEPT_LAST_VALID"
+STOP_FAULTS_MARKER = "OPERATING_PROFILE_STOP_HAS_FAULTS"
 
 _SWITCHES = ("all_ai", "scheduled_ai_except_extractors", "on_demand_ai")
 _REVERT_FIELDS = ("profile", *_SWITCHES, "exceptions", "modes")
@@ -194,8 +206,16 @@ def _validate_history(doc: Mapping[str, Any]) -> list[str]:
     return errors
 
 
+def _is_later(until: Any, change: Any) -> bool:
+    """True when `until` and the change's `made_at` are both instants, in that order."""
+    made_at = change.get("made_at") if isinstance(change, dict) else None
+    start, end = (_instant(v) if isinstance(v, str) else None for v in (made_at, until))
+    return start is not None and end is not None and start < end
+
+
 def validate(doc: Any) -> list[str]:
-    """Every reason `doc` is not a valid operating-profile document; empty when it is valid."""
+    """Every reason `doc` is not a valid operating-profile document; empty when it is valid. A
+    faulty document whose `all_ai` is `off` still stops AI (`load`): what this finds is then logged."""
     if not isinstance(doc, dict):
         return ["the document must be a JSON object"]
     errors = []
@@ -211,6 +231,8 @@ def validate(doc: Any) -> list[str]:
         errors.append("until must be an ISO-8601 instant with an offset")
     if until is not None and revert is None:
         errors.append("revert is required when until is set")
+    if until is not None and doc.get("all_ai") == cat.OFF and not _is_later(until, doc.get("change")):
+        errors.append("until must be later than change.made_at, or it cannot end a stop")
     if revert is not None:
         if not isinstance(revert, dict):
             errors.append("revert must be an object")
@@ -232,6 +254,51 @@ def validate(doc: Any) -> list[str]:
     if doc.get("switches_since") is not None and doc.get("all_ai") != cat.OFF and not _is_day(doc["switches_since"]):
         errors.append("switches_since must be a YYYY-MM-DD day")
     return errors or _validate_history(doc)
+
+
+def _stop_in_force(doc: Mapping[str, Any]) -> dict:
+    """A valid document for any object whose `all_ai` is `off`: the stop, plus each other part that
+    is valid beside it. Never refuses, never raises; what was dropped is logged."""
+    given = doc.get("change")
+    given = given if isinstance(given, dict) else {}
+    change = {f: given[f] if isinstance(given.get(f), str) and given[f] else "not given" for f in _CHANGE_REQUIRED}
+    kept: dict[str, Any] = {"v": VERSION, "profile": cat.DEFAULT_PROFILE, "all_ai": cat.OFF, "change": change}
+    faults = [] if doc.get("v") == VERSION else [f"v must be {VERSION}"]
+    faults += [f"unknown field {f!r}" for f in doc if f not in _TOP_LEVEL]
+    faults += [f"change.{f} is missing" for f in _CHANGE_REQUIRED if change[f] == "not given"]
+    if _instant(change["made_at"]) is None:
+        faults.append("change.made_at is not an instant: the stop is dated by switches_since, or else by the current day")
+    if doc.get("switches_since") is not None and not _is_day(doc["switches_since"]):
+        faults.append("switches_since is not a day")
+
+    def keep(part: dict) -> None:
+        nonlocal kept
+        trial = {**kept, **part}
+        try:
+            errors = validate(trial)
+        except Exception as e:  # noqa: BLE001 — whatever the part holds, the stop applies
+            errors = [f"{sorted(part)}: {type(e).__name__}"]
+        if errors:
+            faults.extend(errors)
+        else:
+            kept = trial
+
+    for field in ("profile", "scheduled_ai_except_extractors", "on_demand_ai", "exceptions", "switches_since"):
+        if field in doc:
+            keep({field: doc[field]})
+    if doc.get("until") is not None or doc.get("revert") is not None:
+        keep({"until": doc.get("until"), "revert": doc.get("revert")})
+        if "until" not in kept:
+            faults.append("until and revert are not used: the stop does not expire")
+    modes = doc.get("modes", {})
+    if isinstance(modes, dict):
+        for key, entry in modes.items():
+            keep({"modes": {**kept.get("modes", {}), key: entry}})
+    else:
+        faults.append("modes must be an object")
+    if faults:
+        logger.error("%s param=%s all_ai=off is in force; dropped: %s", STOP_FAULTS_MARKER, PARAMETER, "; ".join(faults))
+    return kept
 
 
 def _instant(value: str) -> Optional[datetime]:
@@ -306,6 +373,9 @@ def _settings_state(settings: Mapping[str, Any], source: str, latest: str = "") 
         entry = entries.get(key)
         if entry is None:
             history[key] = (("", profile.modes[key]),)
+            usual = cat.PROFILES[cat.DEFAULT_PROFILE].modes[key]
+            if cat.KEYS[key].history and profile.modes[key] != usual:  # undated: a stop, or a revert block
+                history[key] = (("", usual), (_switch_day(settings, latest), profile.modes[key]))
         elif entry.get("since") is not None:
             history[key] = (("", entry["prev"]), (entry["since"], entry["mode"]))
         else:
@@ -406,7 +476,7 @@ def _client():
 
 def _read() -> tuple[Optional[dict], str]:
     """One uncached read → (document or None, reason). Never raises. An empty reason means a
-    valid document was read; every other outcome names its class and returns None (the default)."""
+    usable document was read; every other outcome names its class and returns None (the default)."""
     try:
         raw = _client().get_parameter(Name=PARAMETER)["Parameter"]["Value"]
     except ClientError as e:
@@ -421,6 +491,8 @@ def _read() -> tuple[Optional[dict], str]:
         doc = json.loads(raw)
     except (TypeError, ValueError) as e:
         return None, _unreadable("InvalidJSON", str(e))
+    if isinstance(doc, dict) and doc.get("all_ai") == cat.OFF:
+        return _stop_in_force(doc), ""
     try:
         errors = validate(doc)
     except Exception as e:  # noqa: BLE001 — a validator fault is an unreadable document, never a crash

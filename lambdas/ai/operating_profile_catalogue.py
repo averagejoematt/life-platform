@@ -297,6 +297,7 @@ AI_JOBS: tuple = (
     Job("narratives.quality-gate", INVOKED, COACH_NARRATIVES, function="coach-quality-gate"),
     Job("narratives.state-update", INVOKED, COACH_NARRATIVES, function="coach-state-updater"),
     Job("narratives.ensemble-digest", INVOKED, COACH_NARRATIVES, function="coach-ensemble-digest"),
+    Job("narratives.stance-refresh", INVOKED, COACH_NARRATIVES, function="coach-history-summarizer", note="one coach, after an event"),
     _cron("history-compression", COACH_NARRATIVES, "coach-history-summarizer", note="the Sunday compression"),
     _cron("inter-coach-dialogue", COACH_NARRATIVES, "inter-coach-dialogue"),
     _cron("voice-fidelity", COACH_NARRATIVES, "voice-fidelity-harness"),

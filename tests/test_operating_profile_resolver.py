@@ -299,6 +299,16 @@ def test_an_emergency_stop_keeps_the_history_that_was_already_there():
     assert _paused(state, "2026-03-08", None) == [True, True]
 
 
+@pytest.mark.parametrize("profile", sorted(cat.PROFILES))
+def test_an_emergency_stop_under_any_profile_leaves_earlier_days_alone(profile):
+    """No narrative entry, so nothing says when the profile's own mode began: the day of the change."""
+    doc = {"v": 1, "profile": profile, "all_ai": "off", "change": {**CHANGE, "made_at": "2026-03-08T20:00:00Z"}}
+    assert op.validate(doc) == []
+    state = op.resolve(doc, NOW)
+    assert op.narrative_mode_in(state, "2026-03-07").weekdays == (0, 3) and state.mode_on("coach_narratives", "2026-03-07") == "full"
+    assert _paused(state, "2026-03-08", None) == [True, True]
+
+
 @pytest.mark.parametrize("made_at", ["yesterday", "2026-03-08", "2026-13-45T00:00:00Z"])
 def test_an_emergency_stop_with_no_usable_date_rewrites_no_past_day(made_at):
     doc = {"v": 1, "profile": "FULL", "all_ai": "off", "change": {**CHANGE, "made_at": made_at}}
