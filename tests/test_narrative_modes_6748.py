@@ -282,6 +282,7 @@ def test_a_refused_request_ends_the_brief_handler_before_it_reads_anything(profi
     import daily_brief_lambda as brief
 
     monkeypatch.setattr(brief, "table", _Untouchable())
+    monkeypatch.setattr(brief, "_init_output_writers", lambda: None)  # it would hand the stand-in table to a shared module
     monkeypatch.setattr(brief, "fetch_profile", lambda: pytest.fail("a refused run read the profile row"))
     for mode in ("consolidated", "off"):
         profile.write(document(mode, since=MON))
