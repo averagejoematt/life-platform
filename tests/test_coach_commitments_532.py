@@ -7,6 +7,7 @@ kept/broken. These tests pin the extraction→write shape and the grade→status
 
 import os
 import sys
+from unittest.mock import MagicMock
 
 os.environ.setdefault("TABLE_NAME", "life-platform")
 os.environ.setdefault("S3_BUCKET", "matthew-life-platform")
@@ -123,6 +124,7 @@ class TestCommitmentGrading:
 
         updates = []
         monkeypatch.setattr(ev, "_update_commitment_status", lambda c, s, r, t: updates.append((c["commitment_id"], s)))
+        monkeypatch.setattr(ev, "table", MagicMock(**{"get_item.return_value": {}}))  # #6748: no paused day on record
         commitments = [
             {"commitment_id": "cq", "created_date": "2026-06-01", "window_days": 7, "action_check": None},  # 29d elapsed > 2x7
         ]

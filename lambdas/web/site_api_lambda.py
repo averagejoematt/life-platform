@@ -79,7 +79,7 @@ from web.site_api_coach import (
     _dossier_block,  # #4187 — the SAME reader /api/coach/{id} serves dossier.commitments from
     _integrator_digest,
     _lead_byline,  # #1986 — the ONE board-lead byline, resolved from the persona registry
-    _paused_by_mode,
+    _paused_fields,
     _regeneration_paused,
     handle_ai_analysis,
     handle_calibration,
@@ -1154,8 +1154,7 @@ def _dispatch_route(event, path, method):
                     # every position_summary here is a HELD read, and the front-end
                     # must disclose that instead of presenting "as of <date>" as
                     # merely dated. Fail-open to False inside _regeneration_paused.
-                    "regeneration_paused": None if _cd_for_edition else _regeneration_paused("coach_narrative"),
-                    **({} if _cd_for_edition else _paused_by_mode()),  # #6748: present only while the operating mode is the cause
+                    **_paused_fields(None if _cd_for_edition else _regeneration_paused("coach_narrative")),
                 },
                 cache_seconds=300,
                 content_as_of=_cd_content_as_of,

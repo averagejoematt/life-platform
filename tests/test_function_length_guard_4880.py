@@ -148,7 +148,7 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/web/site_api_body.py::vitals": 174,
     "lambdas/web/site_api_budget.py::inference_receipt": 221,  # #6409: 229 -> 221, the method note extracted to _receipt_note
     "lambdas/web/site_api_coach_ledger.py::handle_predictions": 156,  # owner 2026-11-09: the overall block moved to _overall_block
-    "lambdas/web/site_api_coach_narrative.py::handle_coach_analysis": 162,  # #6395: 190 -> 162, the integrator lines lifted out
+    "lambdas/web/site_api_coach_narrative.py::handle_coach_analysis": 156,  # #6748: 162 -> 156, the newest-row read lifted out; #6395: 190 -> 162, the integrator lines
     "lambdas/web/site_api_coach_narrative.py::handle_coach_timeline": 163,
     "lambdas/web/site_api_habits.py::habits": 260,  # #5948: _pearson and _count_unnamed lifted out
     "lambdas/web/site_api_journey.py::journey_timeline": 237,

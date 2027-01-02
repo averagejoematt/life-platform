@@ -517,7 +517,7 @@ class TestOrdering:
         expensive read, not merely before the send."""
         src = BRIEF_SRC.read_text(encoding="utf-8")
         guard_at = src.index('send_ledger.already_sent(table, "daily_brief", yesterday')
-        lease_at = src.index("if not acquire_daily_brief_lock(yesterday, _dry_run")
+        lease_at = src.index("if not acquire_daily_brief_lock(_lease, _dry_run")
         fetch_at = src.index("profile = fetch_profile()", guard_at)
         assert lease_at < guard_at, "the cheap in-memory-ish lease should be claimed before the ledger read"
         assert guard_at < fetch_at, "the replay guard must run before the profile fetch"

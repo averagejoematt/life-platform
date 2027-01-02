@@ -73,7 +73,6 @@ from coach import (
     authoritative_grades,  # owner ruling 2026-11-03: LEARNING# read at each call's current grade
     coach_json_schemas as _schemas,  # #4276: structured-output schemas
     coach_presence_gate,  # #4217: the absent-coach gate's shared glue
-    narrative_cadence,  # #6748: this job stands down with the narratives it compresses
 )
 from coach.persona_registry import OPERATIONAL_COACH_IDS
 from coach.stance_lint import (  # noqa: F401 — #4217: the lint moved out (module at its size ceiling); _contains_raw_vitals is re-exported for tests/test_coach_stance_engine.py
@@ -1586,6 +1585,8 @@ def lambda_handler(event, context):
 
     # #6748: everything below compresses or restates the coach narratives. While they are paused the record it would read
     # is the one it read last time, so it stops here, before any read: COMPRESSED#latest and STANCE#latest stay as written.
+    from coach import narrative_cadence
+
     paused = narrative_cadence.skip_while_paused(pacific_today(), logger, "coach-history-summarizer")
     if paused:
         return paused

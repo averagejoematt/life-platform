@@ -88,16 +88,18 @@ def _standing_down() -> bool:
 PAUSED_BY_MODE = "operating_mode"
 
 
-def _paused_by_mode() -> dict:
-    """``{"regeneration_paused_reason": "operating_mode"}`` when the operating mode alone holds the coach reads, else
-    ``{}``: with no pause on record the field does not exist and the payload is unchanged. Without it a reader would be
-    told the budget guard is the cause, which is what ``regeneration_paused`` meant before modes existed."""
+def _paused_fields(paused) -> dict:
+    """``regeneration_paused`` as the caller computed it (None: not read), plus ``regeneration_paused_reason`` when the
+    operating mode alone holds the coach reads. With no pause on record the second field does not exist and the payload
+    is unchanged. Without it a reader would be told the budget guard is the cause, which is what ``regeneration_paused``
+    meant before modes existed."""
     try:
         from ai.budget_guard import allow
 
-        return {"regeneration_paused_reason": PAUSED_BY_MODE} if allow("coach_narrative") and _standing_down() else {}
+        by_mode = bool(paused) and allow("coach_narrative") and _standing_down()
     except Exception:
-        return {}
+        by_mode = False
+    return {"regeneration_paused": paused, **({"regeneration_paused_reason": PAUSED_BY_MODE} if by_mode else {})}
 
 
 def _current_day_n(*, _g) -> int:
@@ -365,8 +367,7 @@ def _brief_analysis(coach_id, domain, display, *, _g, read=None):
             "as_of_day_n": as_of_day_n(generated_at, _g["EXPERIMENT_START"]),
             "brief_cycle": read.get("brief_cycle"),
             "read_source": read.get("read_source"),
-            "regeneration_paused": _g["_regeneration_paused"]("coach_narrative"),
-            **_paused_by_mode(),
+            **_paused_fields(_g["_regeneration_paused"]("coach_narrative")),
         }
         vintage = [generated_at] + _integrator_lines(resp, domain, _g)
         _serve_registers(resp, read, table, coach_id)
@@ -392,6 +393,20 @@ def _integrator_lines(resp, domain, _g) -> list:
         return [_int_item.get("generated_at")] if _int_used else []
     except Exception:
         return []
+
+
+def _newest_output(table, coach_pk) -> list:
+    """The coach's newest narrative row, in a list; [] when there is none."""
+    resp = table.query(
+        **with_phase_filter(
+            {  # ADR-058: hide pilot coach outputs
+                "KeyConditionExpression": Key("pk").eq(coach_pk) & Key("sk").begins_with("OUTPUT#"),
+                "ScanIndexForward": False,
+                "Limit": 1,
+            }
+        )
+    )
+    return resp.get("Items", [])
 
 
 def handle_coach_analysis(event, *, _g):
@@ -442,16 +457,7 @@ def handle_coach_analysis(event, *, _g):
         coach_pk = f"COACH#{coach_id}"
 
         # 1. Most recent OUTPUT# record
-        out_resp = table.query(
-            **with_phase_filter(
-                {  # ADR-058: hide pilot coach outputs
-                    "KeyConditionExpression": Key("pk").eq(coach_pk) & Key("sk").begins_with("OUTPUT#"),
-                    "ScanIndexForward": False,
-                    "Limit": 1,
-                }
-            )
-        )
-        out_items = out_resp.get("Items", [])
+        out_items = _newest_output(table, coach_pk)
         brief = narrative_stop.stand_in(table, coach_id, out_items[0] if out_items else None, gated=True)  # #6748
         if brief:
             return _brief_analysis(coach_id, domain, _coach_display.get(coach_id, {}), _g=_g, read=brief)
@@ -636,8 +642,7 @@ def handle_coach_analysis(event, *, _g):
             # entirely at budget tier >= 2 — a served analysis can be a HELD read
             # from before the pause, not today's. Honest disclosure alongside
             # generated_at rather than a silent present-tense stale read.
-            "regeneration_paused": _regeneration_paused("coach_narrative"),
-            **_paused_by_mode(),
+            **_paused_fields(_regeneration_paused("coach_narrative")),
         }
 
         # Add cross-domain context note from the integrator (if available). #3252: when its prose lands in the
