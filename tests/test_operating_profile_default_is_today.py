@@ -101,13 +101,17 @@ class _FakeSsm:
         return self._get(**kwargs)
 
 
+def _fresh_cache(monkeypatch):
+    """The cache as a new process has it."""
+    monkeypatch.setattr(op, "_cache", {"doc": None, "read_at": 0.0, "ts": 0.0, "reason": ""})
+
+
 @pytest.fixture(params=sorted(PARAMETER_STATES))
 def parameter_state(request, monkeypatch):
     stub, token, has_document = PARAMETER_STATES[request.param]
     fake = _FakeSsm(stub)
     monkeypatch.setattr(op, "_client", lambda: fake)
-    monkeypatch.setitem(op._cache, "ts", 0.0)
-    monkeypatch.setitem(op._cache, "doc", None)
+    _fresh_cache(monkeypatch)
     return request.param, fake, token, has_document
 
 
@@ -232,7 +236,7 @@ def test_importing_the_reader_reads_nothing():
         "def refuse(*a, **k): raise AssertionError('a client was built at import')\n"
         "boto3.client = boto3.resource = refuse\n"
         "from ai import operating_profile as op\n"
-        "assert op._ssm is None and op._cache == {'doc': None, 'ts': 0.0, 'reason': ''}\n"
+        "assert op._ssm is None and op._cache == {'doc': None, 'read_at': 0.0, 'ts': 0.0, 'reason': ''}\n"
         "assert op.DEFAULT.source == 'default' and op.DEFAULT.profile == 'FULL'\n"
     )
     env = {**os.environ, "AWS_CONFIG_FILE": os.devnull, "AWS_SHARED_CREDENTIALS_FILE": os.devnull, "AWS_DEFAULT_REGION": "us-west-2"}
@@ -243,8 +247,7 @@ def test_importing_the_reader_reads_nothing():
 def test_a_cached_answer_is_not_re_read(monkeypatch):
     fake = _FakeSsm(_returns(json.dumps(_FULL_DOCUMENT)))
     monkeypatch.setattr(op, "_client", lambda: fake)
-    monkeypatch.setitem(op._cache, "ts", 0.0)
-    monkeypatch.setitem(op._cache, "doc", None)
+    _fresh_cache(monkeypatch)
     clock = {"now": 1_000_000.0}
     monkeypatch.setattr(op, "time", types.SimpleNamespace(time=lambda: clock["now"]))
     for _ in range(5):
@@ -253,3 +256,63 @@ def test_a_cached_answer_is_not_re_read(monkeypatch):
     clock["now"] += op._CACHE_TTL_S + 1
     op.load()
     assert fake.reads == 2
+
+
+# ── a read that fails after a good one ──────────────────────────────────────────────────
+_STOP = {**_FULL_DOCUMENT, "all_ai": "off"}
+_BAD_READS = {name: stub for name, (stub, token, _) in PARAMETER_STATES.items() if token == op.UNREADABLE_MARKER}
+_BAD_READS["throttled"] = _raises(_client_error("ThrottlingException"))
+
+
+class _Process:
+    """One running process: a clock, and a parameter whose next answer the test sets."""
+
+    def __init__(self, monkeypatch):
+        self.now = 1_000_000.0
+        self.fake = _FakeSsm(None)
+        _fresh_cache(monkeypatch)
+        monkeypatch.setattr(op, "_client", lambda: self.fake)
+        monkeypatch.setattr(op, "time", types.SimpleNamespace(time=lambda: self.now))
+
+    def read(self, stub, after=op._CACHE_TTL_S + 1):
+        self.fake._get = stub
+        self.now += after
+        return op.state()
+
+
+@pytest.mark.parametrize("bad", sorted(_BAD_READS))
+def test_a_failed_or_invalid_read_keeps_an_emergency_stop(bad, monkeypatch, caplog):
+    process = _Process(monkeypatch)
+    assert process.read(_returns(json.dumps(_STOP))).all_ai == "off"
+    for _ in range(3):  # however long it lasts
+        caplog.clear()
+        assert process.read(_BAD_READS[bad]).all_ai == "off"
+        assert op.allowed("chronicle") is False and op.allowed("extractors") is False
+        kept = [r for r in caplog.records if op.KEPT_MARKER in r.getMessage()]
+        assert len(kept) == 1 and kept[0].levelno == logging.ERROR and op.UNREADABLE_MARKER in caplog.text
+    assert process.fake.reads == 4, "a failed read is retried once a cache window, not on every call"
+
+
+def test_a_recovered_read_replaces_the_kept_document(monkeypatch):
+    process = _Process(monkeypatch)
+    process.read(_returns(json.dumps(_STOP)))
+    process.read(_BAD_READS["throttled"])
+    assert process.read(_returns(json.dumps(_FULL_DOCUMENT))).all_ai == "on"
+    assert process.read(_BAD_READS["throttled"]).all_ai == "on", "the newer document is the one kept"
+
+
+def test_deleting_the_parameter_is_todays_behaviour_even_after_a_failed_read(monkeypatch):
+    process = _Process(monkeypatch)
+    process.read(_returns(json.dumps(_STOP)))
+    assert process.read(_BAD_READS["ssm_outage"]).all_ai == "off"
+    absent = PARAMETER_STATES["absent"][0]
+    assert process.read(absent) is op.DEFAULT
+    assert process.read(_BAD_READS["ssm_outage"]) is op.DEFAULT, "a deleted document does not come back"
+
+
+def test_a_first_read_that_fails_is_the_default_and_is_retried_soon(monkeypatch):
+    """The limit ADR-177 states: a new process has nothing to keep, so it runs until a read works."""
+    process = _Process(monkeypatch)
+    assert process.read(_BAD_READS["throttled"]) is op.DEFAULT
+    assert process.read(_returns(json.dumps(_STOP)), after=op._COLD_RETRY_S - 1) is op.DEFAULT
+    assert process.read(_returns(json.dumps(_STOP)), after=2).all_ai == "off"

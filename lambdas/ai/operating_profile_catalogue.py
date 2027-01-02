@@ -37,10 +37,9 @@ from typing import Mapping, Optional
 SCHEDULED = "scheduled"  # a cron (EventBridge rule or a workflow `schedule:`)
 ON_DEMAND = "on_demand"  # a person asked: an MCP tool, a reader question, a message reply
 INVOKED = "invoked"  # a function another job invokes; it runs under its caller's trigger
-EVENT = "event"  # a data event with no schedule and no request (publish-time classification)
 PULL_REQUEST = "pull_request"  # a CI gate on a pull request
-MANUAL = "manual"  # a workstation script or a manual workflow dispatch
-TRIGGERS = (SCHEDULED, ON_DEMAND, INVOKED, EVENT, PULL_REQUEST, MANUAL)
+MANUAL = "manual"  # a workstation script, a manual workflow dispatch, or a function only run by hand
+TRIGGERS = (SCHEDULED, ON_DEMAND, INVOKED, PULL_REQUEST, MANUAL)
 
 #: The two triggers a decision is made for. An `invoked` job is decided under the trigger of
 #: the run that invoked it (scheduled unless that run marked itself on-demand).
@@ -141,7 +140,7 @@ KEYS: dict[str, Key] = {
     "owner_tools": _switch("model-backed owner tools: critics, retros, estimates, reading tools"),
     "owner_messaging_replies": _switch("replies to the owner's messages and check-in answers"),
     "reader_ask": _switch("reader questions and the retrieval embeddings behind them"),
-    PRIVACY_CLASSIFIER: _switch("new social posts: each one is held for review, none is published"),
+    PRIVACY_CLASSIFIER: _switch("social posts classified while it is off: each one is held"),
 }
 
 #: Keys no mode and neither master can stop: only the emergency control `all_ai` does. The
@@ -180,13 +179,17 @@ _NAMED_CONSEQUENCES: tuple = (
     ),
     Consequence(
         keys=(PRIVACY_CLASSIFIER,),
-        effect="no new social post gets a clearance, so every new post is held and none is published",
-        afterwards="held posts stay held for review; posts already cleared stay public",
+        effect="no post can be cleared. Social ingestion runs by hand and classifies every post of the last 7 days again, so "
+        "a run made now holds all of them: new posts stay unpublished, and a post that was public can leave the site",
+        afterwards="the next run by hand, with AI on, classifies the last 7 days again: a held post can then be cleared and "
+        "published by the classifier alone. An older post keeps the verdict it has",
     ),
     Consequence(
         keys=(CHRONICLE,),
-        effect="no instalment, story question or editor pass is written",
-        afterwards="a skipped edition is deferred: it may be written later from retained evidence, on explicit request only",
+        effect="no instalment, story question or editor pass is written. The Tuesday question and the draft sweep still run, and "
+        "an instalment the owner approves is still published, without its search index entry",
+        afterwards="a skipped edition is deferred: it may be written later from retained evidence, on explicit request only. "
+        "A missing index entry is added by the nightly check",
     ),
     Consequence(
         keys=("entry_reactions",),
@@ -307,8 +310,8 @@ AI_JOBS: tuple = (
     # ── The Chronicle ───────────────────────────────────────────────────────────────────
     _cron("chronicle", CHRONICLE, "wednesday-chronicle"),
     _cron("chronicle.story-questions", CHRONICLE, "wednesday-chronicle", "wednesday-chronicle#StoryQuestionsMonday"),
-    _cron("chronicle.owner-words", CHRONICLE, "wednesday-chronicle", "wednesday-chronicle#OwnerWordsQuestionTuesday"),
-    _cron("chronicle.recall-index", CHRONICLE, "chronicle-approve", scope=STAGE, note="embeds an approved installment"),
+    Job("chronicle.recall-index", ON_DEMAND, CHRONICLE, function="chronicle-approve", scope=STAGE, note="the owner's approval click"),
+    _cron("chronicle.recall-heal", CHRONICLE, "life-platform-qa-smoke", scope=STAGE, note="embeds an installment the index missed"),
     Job("chronicle.narrator-state", INVOKED, CHRONICLE, function="elena-state-updater"),
     _cron("panel-podcast", "panel_podcast", "coach-panel-podcast", "coach-panel-podcast#PanelHoldSweep"),
     # ── Weekly and research ─────────────────────────────────────────────────────────────
@@ -333,14 +336,15 @@ AI_JOBS: tuple = (
     _cron("partner-email", "legacy_outbound", "partner-weekly-email", scope=STAGE),
     # ── Owner messaging ─────────────────────────────────────────────────────────────────
     _cron("coach-nudge", "owner_messaging", "coach-nudge", scope=STAGE),
-    _cron("telegram.event-outbound", "owner_messaging", "telegram-coach-worker", "telegram-coach-worker#TelegramEventOutbound"),
-    _cron("telegram.morning-checkin", "owner_messaging", "telegram-coach-worker", "telegram-coach-worker#TelegramMorningCheckin"),
-    _cron("telegram.evening-checkin", "owner_messaging", "telegram-coach-worker", "telegram-coach-worker#TelegramEveningCheckin"),
+    _cron(
+        "telegram.event-outbound", "owner_messaging", "telegram-coach-worker", "telegram-coach-worker#TelegramEventOutbound", scope=STAGE
+    ),
+    _cron(
+        "telegram.morning-checkin", "owner_messaging", "telegram-coach-worker", "telegram-coach-worker#TelegramMorningCheckin", scope=STAGE
+    ),
     Job("telegram.replies", ON_DEMAND, "owner_messaging_replies", function="telegram-coach-worker"),
     # ── Extractors: a stage inside ingestion runs; ingestion itself is never gated ───────
     _cron("hevy-notes", "extractors", "hevy-backfill", scope=STAGE),
-    _cron("hevy-notes.reconciliation", "extractors", "hevy-backfill", "hevy-backfill#HevyReconciliation", scope=STAGE),
-    _cron("hevy-notes.template-index", "extractors", "hevy-backfill", "hevy-backfill#HevyTemplateIndexRebuild", scope=STAGE),
     _cron("journal-enrichment", "extractors", "journal-enrichment", scope=STAGE),
     _cron("social-enrichment", "extractors", "social-enrichment", scope=STAGE),
     _cron("journal-enrichment.reaction", "entry_reactions", "journal-enrichment", scope=STAGE, note="a coach reacts to an entry"),
@@ -359,9 +363,9 @@ AI_JOBS: tuple = (
     Job("mcp.owner-tools", ON_DEMAND, "owner_tools", function="life-platform-mcp"),
     Job("reader.ask", ON_DEMAND, "reader_ask", function="life-platform-site-api-ai"),
     # ── Stopped only by the emergency control, and then every post is held ───────────────
-    Job("sensitivity.bluesky", EVENT, PRIVACY_CLASSIFIER, function="bluesky-social-ingestion", scope=STAGE),
-    Job("sensitivity.mastodon", EVENT, PRIVACY_CLASSIFIER, function="mastodon-social-ingestion", scope=STAGE),
-    Job("sensitivity.youtube", EVENT, PRIVACY_CLASSIFIER, function="youtube-social-ingestion", scope=STAGE),
+    Job("sensitivity.bluesky", MANUAL, PRIVACY_CLASSIFIER, function="bluesky-social-ingestion", scope=STAGE),
+    Job("sensitivity.mastodon", MANUAL, PRIVACY_CLASSIFIER, function="mastodon-social-ingestion", scope=STAGE),
+    Job("sensitivity.youtube", MANUAL, PRIVACY_CLASSIFIER, function="youtube-social-ingestion", scope=STAGE),
     # ── Not profile-governed: bounded by the CI dial and the workstation cap ─────────────
     Job("ci.panel-rubric-gate", PULL_REQUEST, None, workflow="panel-rubric-gate.yml"),
     Job("dev.scripts", MANUAL, None, note="workstation scripts: the dev-session cap bounds them"),
@@ -369,6 +373,11 @@ AI_JOBS: tuple = (
 
 #: Schedule-table rows of a model-calling function whose own run makes no model call.
 SCHEDULE_ROWS_WITHOUT_MODEL_CALL: dict[str, str] = {
+    "wednesday-chronicle#OwnerWordsQuestionTuesday": "one fixed question by email (_send_tuesday_question)",
+    "chronicle-approve": "the daily sweep holds a stale draft; only the owner's approval click indexes one",
+    "telegram-coach-worker#TelegramEveningCheckin": "one fixed prompt, no model (coach/evening_checkin.py)",
+    "hevy-backfill#HevyReconciliation": "compares the vendor's workout count with the stored rows",
+    "hevy-backfill#HevyTemplateIndexRebuild": "republishes the exercise template index from the vendor's catalogue",
     "life-platform-mcp-warmer": "the nightly cache warmer runs two deterministic data tools (mcp/warmer.py)",
 }
 

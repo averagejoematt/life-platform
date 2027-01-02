@@ -11,6 +11,8 @@ cannot have an exception nobody wrote down:
                  job row names a function that exists and still has such a path.
   4. SCHEDULES — every schedule-table row of such a function is a job's row, or is listed (with
                  a reason) as a row whose run makes no model call.
+     A function that serves more than one schedule row, or a schedule and another door, is judged
+     per BRANCH (`BRANCHES`): the row is a job if and only if the code it runs can call a model.
   5. WORKFLOWS — every scheduled workflow that can reach the model plumbing is a job's workflow,
                  or is listed (with a reason) as making no scheduled model call.
   6. NO UNGOVERNED SCHEDULED JOB — a job row may carry no key only when a pull request or a
@@ -18,6 +20,11 @@ cannot have an exception nobody wrote down:
 
 RATCHET: `FUNCTIONS_EXCUSED` is empty and stays empty. A function that can call a model gets a
 row; there is no list to add it to instead.
+
+LIMIT: the unit is a schedule row, not a model-calling stage. A single run with two stages under two
+keys (the daily brief; the nightly smoke check, which judges prose AND repairs the recall index) is
+found as one caller, and a second stage with no row of its own is not seen here. Each stage also
+passes a budget feature, and rule 2 is what makes a NEW feature name its key.
 
 Discovery is `tests/operating_profile_reach.py` (what it sees and does not see is stated there).
 The pure check functions below take their inputs as arguments; the planted cases at the bottom
@@ -46,6 +53,27 @@ from ai import (  # noqa: E402
 FUNCTIONS_EXCUSED: tuple = ()
 
 _MIN_REASON = 30
+
+#: schedule row → the function that row runs (in the handler's own file, or `package.module.name`).
+#: Required for every function `needs_branches` names; `hevy-backfill` is its one model-calling stage.
+BRANCHES: dict[str, str] = {
+    "wednesday-chronicle": "_handler_core",
+    "wednesday-chronicle#StoryQuestionsMonday": "_send_story_questions",
+    "wednesday-chronicle#OwnerWordsQuestionTuesday": "_send_tuesday_question",
+    "chronicle-approve": "_sweep_stale_drafts",
+    "coach-history-summarizer": "_compress_coach",
+    "coach-history-summarizer#PublicBrief": "coach.public_brief.handle_event",
+    "coach-history-summarizer#StructuredRound": "coach.structured_round_door.handle_event",
+    "telegram-coach-worker#TelegramEventOutbound": "_speak_unsolicited",
+    "telegram-coach-worker#TelegramMorningCheckin": "_morning_checkin",
+    "telegram-coach-worker#TelegramEveningCheckin": "coach.evening_checkin.run_prompt",
+    "hevy-backfill": "_derive_training_notes",
+    "hevy-backfill#HevyReconciliation": "reconcile",
+    "hevy-backfill#HevyTemplateIndexRebuild": "rebuild_template_index",
+    "life-platform-mcp-warmer": "mcp.warmer.nightly_cache_warmer",
+    "life-platform-mcp-warmer#NightlyPredraft": "mcp.nightly_predraft.lambda_entry",
+    "life-platform-mcp-warmer#PanelWeeklyGrade": "mcp.panel_weekly_grade.lambda_entry",
+}
 
 
 def _budget_features() -> set:
@@ -123,6 +151,27 @@ def schedule_gaps(jobs, rows: dict, calling: dict, without_call: dict) -> list[s
             gaps.append(f"{key!r} is both a job's schedule row and listed as making no model call")
         if len(reason) < _MIN_REASON:
             gaps.append(f"SCHEDULE_ROWS_WITHOUT_MODEL_CALL[{key!r}] needs a reason")
+    return gaps
+
+
+def needs_branches(jobs, rows: dict, calling: dict) -> set:
+    """Schedule rows that one path for the whole function cannot judge: the function has several
+    rows, or a job that something other than a schedule triggers."""
+    several = {fn for fn in rows.values() if sum(f == fn for f in rows.values()) > 1}
+    other_door = {job.function for job in jobs if job.function and job.trigger != cat.SCHEDULED}
+    return {key for key, fn in rows.items() if fn in calling and fn in several | other_door}
+
+
+def branch_gaps(jobs, needed: set, paths: dict) -> list[str]:
+    """Rows whose own code and whose catalogue entry disagree. `paths`: row → its branch's call path to a model."""
+    owned = {job.schedule for job in jobs if job.schedule}
+    gaps = [f"schedule row {key!r} needs a BRANCHES entry: its function does more than one thing" for key in sorted(needed - set(paths))]
+    gaps += [f"BRANCHES names {key!r}, which does not need one — remove it" for key in sorted(set(paths) - needed)]
+    for key in sorted(needed & set(paths)):
+        if key in owned and not paths[key]:
+            gaps.append(f"schedule row {key!r} has an AI_JOBS row, but the code it runs calls no model: a stop would silence it")
+        if key not in owned and paths[key]:
+            gaps.append(f"schedule row {key!r} runs code that can call a model ({' > '.join(paths[key])}) and has no AI_JOBS row")
     return gaps
 
 
@@ -205,6 +254,21 @@ def test_every_model_calling_function_and_schedule_row_is_catalogued():
     assert not gaps, "the operating-profile catalogue and the tree disagree:\n  " + "\n  ".join(gaps)
 
 
+def test_each_schedule_row_of_a_shared_function_is_judged_by_the_code_it_runs():
+    calling, deployed, rows = reach.model_calling_functions(), reach.deployed_functions(), reach.schedule_rows()
+    needed = needs_branches(cat.AI_JOBS, rows, calling)
+    assert {"hevy-backfill#HevyReconciliation", "chronicle-approve", "life-platform-mcp-warmer"} <= needed, sorted(needed)
+    paths = {key: reach.branch_reach(deployed[rows[key]], branch) for key, branch in BRANCHES.items()}
+    gaps = branch_gaps(cat.AI_JOBS, needed, paths)
+    assert not gaps, "the catalogue and the scheduled code disagree:\n  " + "\n  ".join(gaps)
+
+
+def test_the_recall_repair_in_the_smoke_check_has_its_own_row():
+    """The one known second stage (LIMIT above): the nightly check embeds what the index missed."""
+    assert reach.branch_reach(reach.deployed_functions()["life-platform-qa-smoke"], "operational.recall_freshness_qa.self_heal")
+    assert [(j.key, j.trigger) for j in cat.AI_JOBS if j.name == "chronicle.recall-heal"] == [("chronicle", cat.SCHEDULED)]
+
+
 def test_every_scheduled_model_calling_workflow_is_catalogued():
     scheduled = reach.scheduled_workflows()
     assert {"visual-qa.yml", "fresh-eyes.yml", "golden-brief-eval.yml", "remediation-agent.yml"} <= set(scheduled), sorted(scheduled)
@@ -254,6 +318,21 @@ def test_planted_an_unowned_schedule_row_is_a_gap():
     assert any("remove it" in g for g in schedule_gaps((_job(),), rows, calling, {"planted-fn#Second": reason, "quiet-fn": reason}))
     assert any("is not in config/schedules.json" in g for g in schedule_gaps((_job(schedule="planted-fn#Gone"),), rows, calling, {}))
     assert any("runs 'quiet-fn'" in g for g in schedule_gaps((_job(schedule="quiet-fn"),), rows, calling, {}))
+
+
+def test_planted_a_row_and_its_branch_that_disagree_are_a_gap():
+    rows = {"planted-fn": "planted-fn", "planted-fn#Second": "planted-fn", "quiet-fn": "quiet-fn"}
+    calling = {"planted-fn": ("h.run", "ai.bedrock_client.invoke")}
+    needed = needs_branches((_job(),), rows, calling)
+    assert needed == {"planted-fn", "planted-fn#Second"}
+    path = ("h.run", "ai.bedrock_client.invoke")
+    assert branch_gaps((_job(),), needed, {"planted-fn": path, "planted-fn#Second": ()}) == []
+    assert any("would silence it" in g for g in branch_gaps((_job(),), needed, {"planted-fn": (), "planted-fn#Second": ()}))
+    assert any("has no AI_JOBS row" in g for g in branch_gaps((_job(),), needed, {"planted-fn": path, "planted-fn#Second": path}))
+    assert any("needs a BRANCHES entry" in g for g in branch_gaps((_job(),), needed, {"planted-fn": path}))
+    # one schedule row, but another door into the same function
+    clicked = _job(trigger=cat.ON_DEMAND, schedule="")
+    assert needs_branches((clicked,), {"planted-fn": "planted-fn"}, calling) == {"planted-fn"}
 
 
 def test_planted_an_unlisted_scheduled_workflow_is_a_gap():
