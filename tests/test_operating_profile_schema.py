@@ -32,7 +32,7 @@ from ai import (  # noqa: E402
 VALID = {
     "v": 1,
     "profile": "BALANCED",
-    "scheduled_ai": "on",
+    "scheduled_ai_except_extractors": "on",
     "on_demand_ai": "on",
     "exceptions": [],
     "modes": {
@@ -71,7 +71,10 @@ REFUSED = [
     ("no version", _with(("v",), ...), "v must be"),
     ("an unknown profile", _with(("profile",), "THRIFTY"), "profile must be one of"),
     ("a profile that is not a string", _with(("profile",), ["FULL"]), "profile must be one of"),
-    ("a master that is not on/off", _with(("scheduled_ai",), "paused"), "scheduled_ai must be one of"),
+    ("a master that is not on/off", _with(("scheduled_ai_except_extractors",), "paused"), "scheduled_ai_except_extractors must be one of"),
+    ("the retired switch name", {**VALID, "scheduled_ai": "off"}, "unknown fields"),
+    ("an emergency switch that is not on/off", {**VALID, "all_ai": "stop"}, "all_ai must be one of"),
+    ("a misspelt emergency switch", {**VALID, "all_AI": "off"}, "unknown fields"),
     ("a boolean master", _with(("on_demand_ai",), False), "on_demand_ai must be one of"),
     ("an exception the catalogue does not allow", _with(("exceptions",), ["coach_narratives"]), "exceptions may only name"),
     ("an allowed exception beside a disallowed one", _with(("exceptions",), ["chronicle", "observatory"]), "exceptions may only name"),
@@ -89,7 +92,7 @@ REFUSED = [
     ("a profile that slows the narratives, undated", _with(("modes",), {}), "must say since when"),
     (
         "a master that stops the narratives, undated",
-        {**VALID, "profile": "FULL", "scheduled_ai": "off", "modes": {}},
+        {**VALID, "profile": "FULL", "scheduled_ai_except_extractors": "off", "modes": {}},
         "must say since when",
     ),
     ("until with no revert", _with(("revert",), None), "revert is required when until is set"),
@@ -117,7 +120,7 @@ def test_refused(what, doc, fragment):
     assert any(fragment in e for e in errors), (what, errors)
 
 
-def test_the_only_exception_is_the_chronicle():
+def test_the_only_nameable_exception_is_the_chronicle():
     assert cat.EXCEPTION_KEYS == ("chronicle",)
     assert op.validate(_with(("exceptions",), ["chronicle"])) == []
     for key in cat.KEYS:
@@ -131,7 +134,7 @@ def test_every_profile_supplies_a_valid_mode_for_every_key():
         assert set(profile.modes) == set(cat.KEYS), name
         for key, mode in profile.modes.items():
             assert mode in cat.KEYS[key].modes, (name, key, mode)
-        assert profile.scheduled_ai in cat.MASTER_VALUES and profile.on_demand_ai in cat.MASTER_VALUES, name
+        assert profile.scheduled_ai_except_extractors in cat.MASTER_VALUES and profile.on_demand_ai in cat.MASTER_VALUES, name
         assert set(profile.exceptions) <= set(cat.EXCEPTION_KEYS), name
         dated = {cat.COACH_NARRATIVES: {"mode": profile.modes[cat.COACH_NARRATIVES], "since": "2026-03-02", "prev": "full"}}
         assert op.validate({"v": 1, "profile": name, "modes": dated, "change": VALID["change"]}) == [], name
@@ -140,14 +143,14 @@ def test_every_profile_supplies_a_valid_mode_for_every_key():
 def test_full_runs_everything_and_is_the_default():
     full = cat.PROFILES[cat.DEFAULT_PROFILE]
     assert cat.DEFAULT_PROFILE == "FULL"
-    assert (full.scheduled_ai, full.on_demand_ai, full.exceptions) == ("on", "on", ())
+    assert (full.scheduled_ai_except_extractors, full.on_demand_ai, full.exceptions) == ("on", "on", ())
     for key, mode in full.modes.items():
         assert mode == ("full" if key == cat.COACH_NARRATIVES else "on"), key
 
 
 def test_keep_chronicle_is_preservation_plus_the_one_named_exception():
     plain, kept = cat.PROFILES["PRESERVATION"], cat.PROFILES["PRESERVATION_KEEP_CHRONICLE"]
-    assert plain.scheduled_ai == kept.scheduled_ai == "off"
+    assert plain.scheduled_ai_except_extractors == kept.scheduled_ai_except_extractors == "off"
     assert plain.on_demand_ai == kept.on_demand_ai
     assert plain.exceptions == () and kept.exceptions == ("chronicle",)
     differing = {key for key in cat.KEYS if plain.modes[key] != kept.modes[key]}
@@ -162,8 +165,9 @@ def test_each_key_row_is_well_formed():
         for mode, triggers in key.modes.items():
             assert triggers <= set(cat.DECIDED_TRIGGERS), (name, mode)
         assert len(key.stale) >= 8, f"{name}: say what goes stale"
-    assert set(cat.ALWAYS) <= set(cat.KEYS) and set(cat.EXCEPTION_KEYS) <= set(cat.KEYS)
-    assert not set(cat.ALWAYS) & set(cat.EXCEPTION_KEYS)
+    assert set(cat.STANDING_EXCEPTIONS) <= set(cat.KEYS) and not set(cat.STANDING_EXCEPTIONS) & set(cat.EXCEPTION_KEYS)
+    assert set(cat.STOPPED_ONLY_BY_ALL_AI) <= set(cat.KEYS) and set(cat.EXCEPTION_KEYS) <= set(cat.KEYS)
+    assert not set(cat.STOPPED_ONLY_BY_ALL_AI) & set(cat.EXCEPTION_KEYS)
     # the narrative table and the key's modes are one vocabulary
     assert set(cat.NARRATIVE_MODES) == set(cat.KEYS[cat.COACH_NARRATIVES].modes)
     assert [k for k, v in cat.KEYS.items() if v.history] == [cat.COACH_NARRATIVES]

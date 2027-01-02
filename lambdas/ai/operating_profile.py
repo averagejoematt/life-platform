@@ -3,23 +3,31 @@
 One SSM String parameter, `/life-platform/operating-profile`, states the mode of each AI
 capability. Its vocabulary (keys, modes, profiles) is `ai/operating_profile_catalogue.py`.
 
-    {"v": 1, "profile": "FULL", "scheduled_ai": "on", "on_demand_ai": "on", "exceptions": [],
+    {"v": 1, "profile": "FULL", "all_ai": "on", "scheduled_ai_except_extractors": "on",
+     "on_demand_ai": "on", "exceptions": [],
      "modes": {"coach_narratives": {"mode": "full", "since": "2027-01-01", "prev": "full"}},
      "until": null, "revert": null,
      "change": {"who": "owner", "why": "...", "made_at": "2027-01-01T20:00:00Z", "review_on": "2027-02-01"}}
 
 THE DEFAULT IS TODAY. With the parameter absent, unreadable or invalid, every answer here is the
-`FULL` profile: every key runs, both master switches are on, coach narratives are `full`. So
+`FULL` profile: every key runs, every switch is on, coach narratives are `full`. So
 shipping this module, and later wiring callers to it, changes nothing until the parameter is
 written (`tests/test_operating_profile_default_is_today.py`).
 
 The decision, in this order (`allowed`):
 
-  1. a key in `ALWAYS` (the publish-time privacy classifier) runs;
-  2. a scheduled job is refused while `scheduled_ai` is `off`, unless its key is in the
-     parameter's `exceptions` — the Chronicle included: it runs only when named there;
-  3. an on-demand job is refused while `on_demand_ai` is `off` — independent of rule 2;
-  4. otherwise the key's mode decides.
+  1. `all_ai: off` is the emergency control: every key is refused under every trigger, whatever
+     the exceptions, the modes and the other switches say. What it does to each key, and what it
+     cannot reach, is `ALL_AI_CONSEQUENCES` and `ALL_AI_DOES_NOT_REACH` in the catalogue;
+  2. a key in `STOPPED_ONLY_BY_ALL_AI` (the publish-time privacy classifier) runs;
+  3. a scheduled job is refused while `scheduled_ai_except_extractors` is `off`, unless its key is
+     a standing exception (the extractors: `State.standing_exceptions`) or is in the parameter's
+     `exceptions` — the Chronicle included: it runs only when named there;
+  4. an on-demand job is refused while `on_demand_ai` is `off` — independent of rule 3;
+  5. otherwise the key's mode decides.
+
+AN EMERGENCY STOP CAN LAPSE. An unreadable parameter resolves to the default, so it resolves to
+AI running, `all_ai` included (ADR-177 says why). The lapse is logged at ERROR, never silent.
 
 The budget tier (`ai/budget_guard.py`) is a separate, later rule and is not read here.
 
@@ -39,7 +47,9 @@ answers for a PAST day with the mode that was in force then. A monitor that judg
 must not judge it by today's mode. A named profile and a master switch change the coach
 narratives too, so a document under which they do not run in full must carry a `coach_narratives`
 entry whatever caused it; its `since` is the day that state began. A `since` in the future takes
-effect on its day. The master switches themselves hold from the moment the document is read.
+effect on its day. The switches themselves hold from the moment the document is read. Only
+`all_ai: off` needs no entry — an emergency document must not be refused over a date — and is
+then dated by `change.made_at`.
 
 Pure functions (`validate`, `resolve`, `allowed`, `mode_on`) take the document, the state and the
 clock as arguments. Only `load` touches SSM.
@@ -75,8 +85,9 @@ _CACHE_TTL_S = 300  # the budget tier's window: a change takes effect within fiv
 ABSENT_MARKER = "OPERATING_PROFILE_ABSENT"
 UNREADABLE_MARKER = "OPERATING_PROFILE_UNREADABLE"
 
-_TOP_LEVEL = ("v", "profile", "scheduled_ai", "on_demand_ai", "exceptions", "modes", "until", "revert", "change")
-_REVERT_FIELDS = ("profile", "scheduled_ai", "on_demand_ai", "exceptions", "modes")
+_SWITCHES = ("all_ai", "scheduled_ai_except_extractors", "on_demand_ai")
+_REVERT_FIELDS = ("profile", *_SWITCHES, "exceptions", "modes")
+_TOP_LEVEL = ("v", *_REVERT_FIELDS, "until", "revert", "change")
 _CHANGE_REQUIRED = ("who", "why", "made_at", "review_on")
 
 
@@ -132,9 +143,9 @@ def _validate_settings(doc: Mapping[str, Any], where: str, history_fields: bool)
     errors = []
     if not _one_of(doc.get("profile"), cat.PROFILES):
         errors.append(f"{where}profile must be one of {sorted(cat.PROFILES)}")
-    for master in ("scheduled_ai", "on_demand_ai"):
-        if master in doc and not _one_of(doc[master], cat.MASTER_VALUES):
-            errors.append(f"{where}{master} must be one of {list(cat.MASTER_VALUES)}")
+    for switch in _SWITCHES:
+        if switch in doc and not _one_of(doc[switch], cat.MASTER_VALUES):
+            errors.append(f"{where}{switch} must be one of {list(cat.MASTER_VALUES)}")
     if "exceptions" in doc:
         exceptions = doc["exceptions"]
         if not isinstance(exceptions, list) or any(not _one_of(e, cat.EXCEPTION_KEYS) for e in exceptions):
@@ -145,11 +156,14 @@ def _validate_settings(doc: Mapping[str, Any], where: str, history_fields: bool)
 
 
 def _scheduled_narrative_mode(settings: Mapping[str, Any]) -> str:
-    """The narrative mode a SCHEDULED run gets under these settings: `off` while the scheduled
-    master is off and the narratives are not excepted, else the key's own mode."""
+    """The narrative mode a SCHEDULED run gets under these settings: `off` while all AI is off, or
+    the scheduled master is off and the narratives are not excepted; else the key's own mode."""
+    if settings.get("all_ai") == cat.OFF:
+        return cat.OFF
     profile = cat.PROFILES[settings["profile"]]
     exceptions = settings.get("exceptions", profile.exceptions)
-    if settings.get("scheduled_ai", profile.scheduled_ai) == cat.OFF and cat.COACH_NARRATIVES not in exceptions:
+    master = settings.get("scheduled_ai_except_extractors", profile.scheduled_ai_except_extractors)
+    if master == cat.OFF and cat.COACH_NARRATIVES not in exceptions:
         return cat.OFF
     entry = (settings.get("modes") or {}).get(cat.COACH_NARRATIVES)
     return entry["mode"] if entry else profile.modes[cat.COACH_NARRATIVES]
@@ -159,7 +173,8 @@ def _validate_history(doc: Mapping[str, Any]) -> list[str]:
     """The cross-field rules that keep a past day answerable. Runs on otherwise valid documents."""
     errors = []
     modes = doc.get("modes") or {}
-    if cat.COACH_NARRATIVES not in modes and _scheduled_narrative_mode(doc) != _scheduled_narrative_mode({"profile": cat.DEFAULT_PROFILE}):
+    changed = _scheduled_narrative_mode(doc) != _scheduled_narrative_mode({"profile": cat.DEFAULT_PROFILE})
+    if changed and cat.COACH_NARRATIVES not in modes and doc.get("all_ai") != cat.OFF:
         errors.append(f"modes.{cat.COACH_NARRATIVES} is required: this document changes the narratives, so it must say since when")
     until = _instant(doc["until"]) if doc.get("until") else None
     if until is not None:
@@ -220,9 +235,11 @@ class State:
     `(since_day, mode)` pairs, the first with an empty day (the mode before any recorded change)."""
 
     profile: str
-    scheduled_ai: str
+    all_ai: str
+    scheduled_ai_except_extractors: str
     on_demand_ai: str
-    exceptions: tuple
+    exceptions: tuple  # the keys the parameter names
+    standing_exceptions: tuple  # the keys the catalogue excepts from the scheduled master, always
     history: Mapping[str, tuple]
     #: The same shape for the narratives as SCHEDULED runs see them: the master switch included.
     scheduled_narratives: tuple
@@ -263,14 +280,21 @@ def _settings_state(settings: Mapping[str, Any], source: str) -> State:
             history[key] = (("", entry["prev"]), (entry["since"], entry["mode"]))
         else:
             history[key] = (("", entry["mode"]),)
+    narratives = history[cat.COACH_NARRATIVES]
     scheduled = _scheduled_narrative_mode(settings)
+    if len(narratives) == 1 and settings.get("all_ai") == cat.OFF:  # an undated emergency document
+        made_at = _instant(str((settings.get("change") or {}).get("made_at") or ""))
+        if made_at is not None:
+            narratives = (*narratives, (made_at.astimezone(PACIFIC).strftime("%Y-%m-%d"), scheduled))
     return State(
         profile=settings["profile"],
-        scheduled_ai=settings.get("scheduled_ai", profile.scheduled_ai),
+        all_ai=settings.get("all_ai", cat.ON),
+        scheduled_ai_except_extractors=settings.get("scheduled_ai_except_extractors", profile.scheduled_ai_except_extractors),
         on_demand_ai=settings.get("on_demand_ai", profile.on_demand_ai),
         exceptions=tuple(settings.get("exceptions", profile.exceptions)),
+        standing_exceptions=tuple(cat.STANDING_EXCEPTIONS),
         history=history,
-        scheduled_narratives=history[cat.COACH_NARRATIVES][:-1] + ((history[cat.COACH_NARRATIVES][-1][0], scheduled),),
+        scheduled_narratives=(*narratives[:-1], (narratives[-1][0], scheduled)),
         source=source,
     )
 
@@ -295,9 +319,11 @@ def resolve(doc: Optional[Mapping[str, Any]], now: datetime) -> State:
     expired_on = until.astimezone(PACIFIC).strftime("%Y-%m-%d")
     return State(
         profile=after.profile,
-        scheduled_ai=after.scheduled_ai,
+        all_ai=after.all_ai,
+        scheduled_ai_except_extractors=after.scheduled_ai_except_extractors,
         on_demand_ai=after.on_demand_ai,
         exceptions=after.exceptions,
+        standing_exceptions=after.standing_exceptions,
         history={key: _extended(before.history[key], expired_on, after.history[key][-1][1]) for key in cat.KEYS},
         scheduled_narratives=_extended(before.scheduled_narratives, expired_on, after.scheduled_narratives[-1][1]),
         source="revert",
@@ -305,24 +331,33 @@ def resolve(doc: Optional[Mapping[str, Any]], now: datetime) -> State:
 
 
 def allowed_in(state: State, key: str, trigger: str, day: Optional[str] = None) -> bool:
-    """The decision for one key under one trigger (module docstring: the four rules, in order)."""
+    """The decision for one key under one trigger (module docstring: the five rules, in order)."""
     if key not in cat.KEYS:
         raise UnknownKeyError(f"unknown operating-profile key {key!r} — add a row to operating_profile_catalogue.KEYS")
     if trigger not in cat.DECIDED_TRIGGERS:
         raise ValueError(f"trigger must be one of {cat.DECIDED_TRIGGERS}, not {trigger!r}")
-    if key in cat.ALWAYS:
+    if state.all_ai == cat.OFF:
+        return False
+    if key in cat.STOPPED_ONLY_BY_ALL_AI:
         return True
-    if trigger == cat.SCHEDULED and state.scheduled_ai == cat.OFF and key not in state.exceptions:
+    excepted = key in state.standing_exceptions or key in state.exceptions
+    if trigger == cat.SCHEDULED and state.scheduled_ai_except_extractors == cat.OFF and not excepted:
         return False
     if trigger == cat.ON_DEMAND and state.on_demand_ai == cat.OFF:
         return False
     return trigger in cat.KEYS[key].modes[state.mode_on(key, day)]
 
 
+def still_running(state: State, day: Optional[str] = None) -> dict[str, tuple]:
+    """Every key that may still run, by trigger: what a reader of the setting is shown, so an
+    exception is never something to infer."""
+    return {t: tuple(key for key in cat.KEYS if allowed_in(state, key, t, day)) for t in cat.DECIDED_TRIGGERS}
+
+
 def narrative_mode_in(state: State, day: Optional[str] = None) -> cat.NarrativeMode:
     """What the coach-narrative mode in force on `day` means to the cadence predicates. While
-    `scheduled_ai` is off and the narratives are not excepted, a scheduled narrative is not
-    written whatever the mode, so those days — and only those — answer with the `off` row."""
+    a switch stops them and they are not excepted, a scheduled narrative is not written whatever the mode, so those days — and only those — answer with the `off` row.
+    """
     return cat.NARRATIVE_MODES[_at(state.scheduled_narratives, day)]
 
 

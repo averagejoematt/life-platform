@@ -6,6 +6,9 @@ validated against, and the census of which model-calling job each key governs:
 
   * `KEYS`      — every governing key: the modes it accepts and, per mode, which triggers may
                   run. `coach_narratives` has five modes; every other key is `on` / `off`.
+  * `STANDING_EXCEPTIONS`, `ALL_AI_CONSEQUENCES`, `ALL_AI_DOES_NOT_REACH` — what keeps running
+                  under the scheduled master, what the emergency control does to each key, and
+                  what it cannot reach: data, so a command can print it before a change is made.
   * `PROFILES`  — the five named profiles. Each supplies the two master switches, the
                   exception list and a mode for EVERY key. `FULL` is today's behaviour and the
                   default when the parameter is absent, unreadable or invalid.
@@ -126,7 +129,8 @@ KEYS: dict[str, Key] = {
     "legacy_outbound": _switch("the daily debrief, Monday compass, weekly plate, monthly digest and partner email"),
     "owner_messaging": _switch("coach nudges and the scheduled check-in messages"),
     "coach_vision": _switch("the weekly progress-photo read"),
-    "extractors": _switch("note, journal, social and conversation extraction: unprocessed entries queue until it is on again"),
+    "extractors": _switch("note, journal, social and conversation extraction: unprocessed entries stay pending until it is on again"),
+    "entry_reactions": _switch("the coach's short reaction to a journal entry or a post"),
     "availability_probe": _switch("the model availability ping"),
     "ask_canary": _switch("the reader-question quality canary"),
     "sentinel_semantic": _switch("the coherence sentinel's semantic pass"),
@@ -137,16 +141,81 @@ KEYS: dict[str, Key] = {
     "owner_tools": _switch("model-backed owner tools: critics, retros, estimates, reading tools"),
     "owner_messaging_replies": _switch("replies to the owner's messages and check-in answers"),
     "reader_ask": _switch("reader questions and the retrieval embeddings behind them"),
-    PRIVACY_CLASSIFIER: _switch("nothing: it is never switched off"),
+    PRIVACY_CLASSIFIER: _switch("new social posts: each one is held for review, none is published"),
 }
 
-#: Keys no master switch and no mode can stop. Listed openly: the publish-time sensitivity
-#: classifier is a privacy control, and pausing it would publish unclassified posts.
-ALWAYS = (PRIVACY_CLASSIFIER,)
+#: Keys no mode and neither master can stop: only the emergency control `all_ai` does. The
+#: publish-time sensitivity classifier is a privacy control and it fails closed: with no verdict
+#: a post is held, and only a cleared post is public (privacy/broadcast_sensitivity_gate.py).
+STOPPED_ONLY_BY_ALL_AI = (PRIVACY_CLASSIFIER,)
+
+#: Keys that keep running while `scheduled_ai_except_extractors` is `off`, each with the reason
+#: (owner ruling 2027-01-01). Every resolved state carries them. Their own mode still applies.
+STANDING_EXCEPTIONS: dict[str, str] = {
+    "extractors": "reading structure out of the owner's own entries is part of taking them in; it writes no reader-facing text",
+}
 
 #: The only keys the parameter's `exceptions` list may name: a scheduled job of such a key
-#: still runs while `scheduled_ai` is `off`, provided its own mode allows it.
+#: still runs while `scheduled_ai_except_extractors` is `off`, provided its own mode allows it.
 EXCEPTION_KEYS = (CHRONICLE,)
+
+
+# ── The emergency control ───────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Consequence:
+    """What `all_ai: off` does to a group of keys, and what becomes of the work not done."""
+
+    keys: tuple
+    effect: str
+    afterwards: str
+
+
+_NAMED_CONSEQUENCES: tuple = (
+    Consequence(
+        keys=("extractors",),
+        effect="no note, journal entry, post or conversation is read by a model; the raw record is still stored",
+        afterwards="nothing is marked done: unprocessed entries, posts and conversations stay pending, and the next sweeps take "
+        "those inside their look-back; older ones need an explicit re-run over their dates. A workout note keeps its "
+        "rule-based reading, marked incomplete, until a re-extract run",
+    ),
+    Consequence(
+        keys=(PRIVACY_CLASSIFIER,),
+        effect="no new social post gets a clearance, so every new post is held and none is published",
+        afterwards="held posts stay held for review; posts already cleared stay public",
+    ),
+    Consequence(
+        keys=(CHRONICLE,),
+        effect="no instalment, story question or editor pass is written",
+        afterwards="a skipped edition is deferred: it may be written later from retained evidence, on explicit request only",
+    ),
+    Consequence(
+        keys=("entry_reactions",),
+        effect="no coach reacts to an entry or a post",
+        afterwards="an entry with no reaction is offered again by the next sweeps inside their look-back",
+    ),
+    Consequence(
+        keys=("owner_tools", "owner_messaging_replies", "reader_ask"),
+        effect="a request that needs a model is refused and says it is paused; data tools and data pages still answer",
+        afterwards="nothing queues: ask again once it is on",
+    ),
+)
+_NAMED = {key for row in _NAMED_CONSEQUENCES for key in row.keys}
+
+#: Every key in exactly one row. The last row is the rest: what each leaves stale is its `KEYS` row.
+ALL_AI_CONSEQUENCES: tuple = _NAMED_CONSEQUENCES + (
+    Consequence(
+        keys=tuple(key for key in KEYS if key not in _NAMED),
+        effect="the job returns early; the surfaces it feeds keep their last dated output",
+        afterwards="the next scheduled run writes for its own date; no backlog is generated",
+    ),
+)
+
+#: What `all_ai: off` does not stop, each with the reason. Every job row with no key is here.
+ALL_AI_DOES_NOT_REACH: dict[str, str] = {
+    "ci.panel-rubric-gate": "a pull-request gate: it runs in CI when a pull request touches the training prompts",
+    "dev.scripts": "workstation scripts: a person starts them, and the dev-session cap bounds them",
+    "speech-synthesis": "text-to-speech providers are not called through the model chokepoint; they read text already written",
+}
 
 # ── Profiles ────────────────────────────────────────────────────────────────────────────
 FULL = "FULL"
@@ -155,7 +224,9 @@ DEFAULT_PROFILE = FULL
 
 @dataclass(frozen=True)
 class Profile:
-    scheduled_ai: str
+    #: Stops every scheduled model call (writing, judging, grading, forecasting, probing) except
+    #: the extractors. Not "generation": half of what it stops is judgement, not writing.
+    scheduled_ai_except_extractors: str
     on_demand_ai: str
     exceptions: tuple
     modes: Mapping[str, str]
@@ -173,19 +244,19 @@ def _modes(**overrides: str) -> dict[str, str]:
 
 _BALANCED = {COACH_NARRATIVES: WEEKLY, "research_tail": OFF, "ask_canary": OFF}
 _LEAN = {**_BALANCED, COACH_NARRATIVES: CONSOLIDATED, "coach_daily_reaction": OFF}
-# PRESERVATION: every key a schedule drives is off and so are reader questions. The owner's
-# own on-demand tools and message replies keep their independent master.
-_ON_DEMAND_ONLY_KEYS = ("owner_tools", "owner_messaging_replies", PRIVACY_CLASSIFIER)
-_PRESERVATION = {key: OFF for key in KEYS if key not in _ON_DEMAND_ONLY_KEYS}
+# PRESERVATION: every key a schedule drives is off except the standing exceptions, and so are
+# reader questions. The owner's own on-demand tools and message replies keep their own master.
+_PRESERVATION_RUNS = ("owner_tools", "owner_messaging_replies", *STOPPED_ONLY_BY_ALL_AI, *STANDING_EXCEPTIONS)
+_PRESERVATION = {key: OFF for key in KEYS if key not in _PRESERVATION_RUNS}
 
 PROFILES: dict[str, Profile] = {
-    FULL: Profile(scheduled_ai=ON, on_demand_ai=ON, exceptions=(), modes=_modes()),
-    "BALANCED": Profile(scheduled_ai=ON, on_demand_ai=ON, exceptions=(), modes=_modes(**_BALANCED)),
-    "LEAN": Profile(scheduled_ai=ON, on_demand_ai=ON, exceptions=(), modes=_modes(**_LEAN)),
-    "PRESERVATION": Profile(scheduled_ai=OFF, on_demand_ai=ON, exceptions=(), modes=_modes(**_PRESERVATION)),
+    FULL: Profile(scheduled_ai_except_extractors=ON, on_demand_ai=ON, exceptions=(), modes=_modes()),
+    "BALANCED": Profile(scheduled_ai_except_extractors=ON, on_demand_ai=ON, exceptions=(), modes=_modes(**_BALANCED)),
+    "LEAN": Profile(scheduled_ai_except_extractors=ON, on_demand_ai=ON, exceptions=(), modes=_modes(**_LEAN)),
+    "PRESERVATION": Profile(scheduled_ai_except_extractors=OFF, on_demand_ai=ON, exceptions=(), modes=_modes(**_PRESERVATION)),
     # Exactly PRESERVATION plus the one named exception: the Chronicle keeps its schedule.
     "PRESERVATION_KEEP_CHRONICLE": Profile(
-        scheduled_ai=OFF, on_demand_ai=ON, exceptions=(CHRONICLE,), modes=_modes(**{**_PRESERVATION, CHRONICLE: ON})
+        scheduled_ai_except_extractors=OFF, on_demand_ai=ON, exceptions=(CHRONICLE,), modes=_modes(**{**_PRESERVATION, CHRONICLE: ON})
     ),
 }
 
@@ -270,8 +341,10 @@ AI_JOBS: tuple = (
     _cron("hevy-notes", "extractors", "hevy-backfill", scope=STAGE),
     _cron("hevy-notes.reconciliation", "extractors", "hevy-backfill", "hevy-backfill#HevyReconciliation", scope=STAGE),
     _cron("hevy-notes.template-index", "extractors", "hevy-backfill", "hevy-backfill#HevyTemplateIndexRebuild", scope=STAGE),
-    _cron("journal-enrichment", "extractors", "journal-enrichment", scope=STAGE, note="includes the coach reaction to an entry"),
-    _cron("social-enrichment", "extractors", "social-enrichment", scope=STAGE, note="includes the coach reaction to a post"),
+    _cron("journal-enrichment", "extractors", "journal-enrichment", scope=STAGE),
+    _cron("social-enrichment", "extractors", "social-enrichment", scope=STAGE),
+    _cron("journal-enrichment.reaction", "entry_reactions", "journal-enrichment", scope=STAGE, note="a coach reacts to an entry"),
+    _cron("social-enrichment.reaction", "entry_reactions", "social-enrichment", scope=STAGE, note="a coach reacts to a post"),
     # ── Probes and scheduled judges ─────────────────────────────────────────────────────
     _cron("model-ping", "availability_probe", "life-platform-canary", scope=STAGE),
     _cron("ask-canary", "ask_canary", "life-platform-ai-quality-canary"),
@@ -285,7 +358,7 @@ AI_JOBS: tuple = (
     # ── On demand ───────────────────────────────────────────────────────────────────────
     Job("mcp.owner-tools", ON_DEMAND, "owner_tools", function="life-platform-mcp"),
     Job("reader.ask", ON_DEMAND, "reader_ask", function="life-platform-site-api-ai"),
-    # ── Never switched off ──────────────────────────────────────────────────────────────
+    # ── Stopped only by the emergency control, and then every post is held ───────────────
     Job("sensitivity.bluesky", EVENT, PRIVACY_CLASSIFIER, function="bluesky-social-ingestion", scope=STAGE),
     Job("sensitivity.mastodon", EVENT, PRIVACY_CLASSIFIER, function="mastodon-social-ingestion", scope=STAGE),
     Job("sensitivity.youtube", EVENT, PRIVACY_CLASSIFIER, function="youtube-social-ingestion", scope=STAGE),
@@ -367,9 +440,8 @@ _FEATURE_GROUPS: dict[str, str] = {
     "legacy_outbound": "daily_debrief",
     "owner_messaging": "coach_nudge",
     "coach_vision": "coach_vision",
-    "extractors": (
-        "conversation_enrichment journal_enrichment social_enrichment training_notes coach_diary_reaction coach_social_reaction"
-    ),
+    "extractors": ("conversation_enrichment journal_enrichment social_enrichment training_notes"),
+    "entry_reactions": "coach_diary_reaction coach_social_reaction",
     "sentinel_semantic": "coherence_semantic",
     "qa_ci_judges": "visual_ai_qa",
     "qa_comprehension": "comprehension_qa",

@@ -1,10 +1,11 @@
 """#6748 — how the operating profile decides (`ai.operating_profile.resolve` / `allowed_in`).
 
-  * THE ORDER: the always-on key first, then the scheduled master (with its one exception
-    list), then the on-demand master, then the key's own mode.
-  * "ALL SCHEDULED AI OFF" MEANS ALL OF IT: with `scheduled_ai` off, every scheduled job in the
-    catalogue is refused — the Chronicle included — and the ONLY way one runs is a key named in
-    `exceptions`. Read from the catalogue's job rows, so a job added later is covered.
+  * THE ORDER: the emergency control, then the privacy key, then the scheduled master with its
+    exceptions, then the on-demand master, then the key's own mode.
+  * THE SCHEDULED MASTER STOPS EVERYTHING BUT THE EXTRACTORS: with it off every other scheduled
+    job in the catalogue is refused, the Chronicle included unless `exceptions` names it. Read
+    from the catalogue's job rows, so a job added later is covered.
+  * ALL AI OFF MEANS ALL: no key, trigger, mode or exception survives it.
   * THE MASTERS ARE INDEPENDENT: either can be off while the other is on.
   * EXPIRY is computed from the clock handed in: before `until` the document holds, at and after
     it the `revert` settings hold.
@@ -53,50 +54,115 @@ def test_no_document_is_the_default():
 
 
 # ── the decision order ──────────────────────────────────────────────────────────────────
-def test_all_scheduled_ai_off_stops_every_scheduled_job_including_the_chronicle():
-    state = _state(scheduled_ai="off")
+RUNS_ANYWAY = {"extractors", "privacy_classifier"}
+
+
+def _running(state, trigger=cat.SCHEDULED):
+    return set(op.still_running(state)[trigger])
+
+
+def test_the_scheduled_master_stops_every_scheduled_job_but_the_extractors():
+    state = _state(scheduled_ai_except_extractors="off")
     scheduled = _scheduled_keys()
-    assert "chronicle" in scheduled and len(scheduled) > 20, "the scheduled jobs were not found — vacuous"
+    assert {"chronicle", "extractors"} <= scheduled and len(scheduled) > 20, "the scheduled jobs were not found — vacuous"
     running = {key for key in scheduled if op.allowed_in(state, key, cat.SCHEDULED)}
-    assert running == set(), f"scheduled jobs still run with scheduled_ai off: {sorted(running)}"
+    assert running == {"extractors"}, sorted(running)
     # every key, not only those with a job row today
-    still = {key for key in cat.KEYS if key not in cat.ALWAYS and op.allowed_in(state, key, cat.SCHEDULED)}
-    assert still == set()
+    assert _running(state) == RUNS_ANYWAY
+    # a coach reacting to an entry is not extraction, though it runs in the same function
+    assert not op.allowed_in(state, "entry_reactions", cat.SCHEDULED)
+
+
+def test_the_extractor_exception_is_visible_in_every_resolved_state():
+    assert tuple(cat.STANDING_EXCEPTIONS) == ("extractors",)
+    for state in (op.DEFAULT, _state(scheduled_ai_except_extractors="off"), _state(profile="PRESERVATION")):
+        assert state.standing_exceptions == ("extractors",) and "extractors" in _running(state), state.profile
+    # it lifts the master, not the key's own mode
+    assert "extractors" not in _running(_state(modes={"extractors": {"mode": "off"}}))
 
 
 def test_the_chronicle_runs_under_the_master_only_when_named():
-    named = _state(scheduled_ai="off", exceptions=["chronicle"])
-    running = {key for key in cat.KEYS if key not in cat.ALWAYS and op.allowed_in(named, key, cat.SCHEDULED)}
-    assert running == {"chronicle"}
+    named = _state(scheduled_ai_except_extractors="off", exceptions=["chronicle"])
+    assert _running(named) == RUNS_ANYWAY | {"chronicle"}
     # named, but its own mode is off: the exception lifts the master, not the mode
-    named_but_off = _state(scheduled_ai="off", exceptions=["chronicle"], modes={"chronicle": {"mode": "off"}})
-    assert op.allowed_in(named_but_off, "chronicle", cat.SCHEDULED) is False
+    named_but_off = _state(scheduled_ai_except_extractors="off", exceptions=["chronicle"], modes={"chronicle": {"mode": "off"}})
+    assert _running(named_but_off) == RUNS_ANYWAY
     # the two preservation profiles are that pair
-    assert not op.allowed_in(_state(profile="PRESERVATION"), "chronicle", cat.SCHEDULED)
-    assert op.allowed_in(_state(profile="PRESERVATION_KEEP_CHRONICLE"), "chronicle", cat.SCHEDULED)
-    kept = {k for k in cat.KEYS if k not in cat.ALWAYS and op.allowed_in(_state(profile="PRESERVATION_KEEP_CHRONICLE"), k, cat.SCHEDULED)}
-    assert kept == {"chronicle"}
+    assert _running(_state(profile="PRESERVATION")) == RUNS_ANYWAY
+    assert _running(_state(profile="PRESERVATION_KEEP_CHRONICLE")) == RUNS_ANYWAY | {"chronicle"}
+
+
+# ── the emergency control ───────────────────────────────────────────────────────────────
+def test_all_ai_off_overrides_every_exception_mode_and_switch():
+    for profile in cat.PROFILES:
+        state = _state(profile=profile, all_ai="off", exceptions=["chronicle"], scheduled_ai_except_extractors="on", on_demand_ai="on")
+        assert op.still_running(state) == {cat.SCHEDULED: (), cat.ON_DEMAND: ()}, profile
+        assert op.narrative_mode_in(state).paused is True, profile
+
+
+def test_an_emergency_document_needs_no_dated_entry_and_is_dated_by_its_own_change():
+    doc = {"v": 1, "profile": "FULL", "all_ai": "off", "change": CHANGE}  # made 2026-03-01
+    assert op.validate(doc) == []
+    state = op.resolve(doc, NOW)
+    assert op.narrative_mode_in(state, "2026-02-26").weekdays == (0, 3)
+    assert op.narrative_mode_in(state, "2026-03-01").paused is True and op.narrative_mode_in(state).paused is True
+    # a made_at that is not an instant does not block the stop
+    loose = {**doc, "change": {**CHANGE, "made_at": "today"}}
+    assert op.validate(loose) == [] and op.still_running(op.resolve(loose, NOW))[cat.SCHEDULED] == ()
+
+
+def test_all_ai_off_expires_into_its_revert_settings():
+    doc = {"all_ai": "off", "until": "2026-04-01T08:00:00Z", "revert": {"profile": "FULL"}}
+    after = _state(now=datetime(2026, 4, 5, tzinfo=timezone.utc), **doc)
+    assert after.all_ai == "on" and "chronicle" in _running(after)
+    assert op.narrative_mode_in(after, "2026-03-20").paused is True and op.narrative_mode_in(after).weekdays == (0, 3)
+
+
+def test_every_key_states_what_the_emergency_control_does_to_it():
+    listed = [key for row in cat.ALL_AI_CONSEQUENCES for key in row.keys]
+    assert sorted(listed) == sorted(cat.KEYS), "each key belongs to exactly one consequence row"
+    assert all(len(row.effect) > 30 and len(row.afterwards) > 30 for row in cat.ALL_AI_CONSEQUENCES)
+    unreached = {job.name for job in cat.AI_JOBS if job.key is None}
+    assert unreached and unreached <= set(cat.ALL_AI_DOES_NOT_REACH), "a job no key governs must be listed as not reached"
+
+
+@pytest.mark.parametrize("how", ["the budget guard refuses", "the chokepoint raises"])
+def test_a_stopped_privacy_classifier_holds_the_post(how, monkeypatch):
+    """Why the emergency control may stop the classifier: with no verdict a post is HELD, and only a
+    cleared post is public. If either route ever clears, this key must leave the control's reach."""
+    from ai import bedrock_client
+    from privacy import broadcast_sensitivity_gate as gate
+
+    def stopped(*_a, **_k):
+        raise op.ProfilePaused("all_ai is off")
+
+    monkeypatch.setattr(gate.privacy_guard, "find_violations", lambda text: [])  # the vocabulary is off-repo
+    monkeypatch.setattr(budget_guard, "allow", lambda feature: how == "the chokepoint raises")
+    monkeypatch.setattr(bedrock_client, "invoke", stopped)
+    attrs = gate.classify_and_stamp("a long walk this morning", offtopic_classifier=gate.bedrock_offtopic_classifier)
+    assert attrs[gate.STATUS_ATTR] == gate.SENSITIVITY_HELD and not gate.is_cleared(attrs)
+    assert not gate.is_cleared({}), "an unstamped post must not be public either"
 
 
 def test_the_masters_are_independent():
-    scheduled_off = _state(scheduled_ai="off")
+    scheduled_off = _state(scheduled_ai_except_extractors="off")
     on_demand_off = _state(on_demand_ai="off")
     for key in cat.KEYS:
-        if key in cat.ALWAYS:
+        if key in cat.STOPPED_ONLY_BY_ALL_AI:
             continue
         assert op.allowed_in(scheduled_off, key, cat.ON_DEMAND) is True, key
-        assert op.allowed_in(scheduled_off, key, cat.SCHEDULED) is False, key
+        assert op.allowed_in(scheduled_off, key, cat.SCHEDULED) is (key in cat.STANDING_EXCEPTIONS), key
         assert op.allowed_in(on_demand_off, key, cat.SCHEDULED) is True, key
         assert op.allowed_in(on_demand_off, key, cat.ON_DEMAND) is False, key
     # the exception list belongs to the scheduled master only
-    both_off = _state(scheduled_ai="off", on_demand_ai="off", exceptions=["chronicle"])
+    both_off = _state(scheduled_ai_except_extractors="off", on_demand_ai="off", exceptions=["chronicle"])
     assert op.allowed_in(both_off, "chronicle", cat.SCHEDULED) is True
     assert op.allowed_in(both_off, "chronicle", cat.ON_DEMAND) is False
 
 
-def test_the_always_key_outranks_both_masters_and_its_own_mode():
-    assert cat.ALWAYS == ("privacy_classifier",)
-    everything_off = _state(scheduled_ai="off", on_demand_ai="off", modes={"privacy_classifier": {"mode": "off"}})
+def test_the_privacy_key_outranks_both_masters_and_its_own_mode():
+    assert cat.STOPPED_ONLY_BY_ALL_AI == ("privacy_classifier",)
+    everything_off = _state(scheduled_ai_except_extractors="off", on_demand_ai="off", modes={"privacy_classifier": {"mode": "off"}})
     for trigger in cat.DECIDED_TRIGGERS:
         assert op.allowed_in(everything_off, "privacy_classifier", trigger) is True
 
@@ -123,7 +189,7 @@ def test_the_five_narrative_modes(mode, scheduled, on_demand):
     assert row is cat.NARRATIVE_MODES[mode]
     assert {"full": (0, 3), "weekly": (0,)}.get(mode, ()) == row.weekdays
     # the scheduled master forces the off row for scheduled runs, whatever the mode says
-    forced = _state(scheduled_ai="off", modes={"coach_narratives": {"mode": mode, "since": "2026-03-02", "prev": "full"}})
+    forced = _state(scheduled_ai_except_extractors="off", modes={"coach_narratives": {"mode": mode, "since": "2026-03-02", "prev": "full"}})
     assert op.narrative_mode_in(forced) is cat.NARRATIVE_MODES["off"]
     assert op.allowed_in(forced, "coach_narratives", cat.ON_DEMAND) is on_demand
 
@@ -134,8 +200,8 @@ def test_profile_modes_apply_and_a_modes_entry_overrides_them():
     overridden = _state(profile="LEAN", modes={"coach_daily_reaction": {"mode": "on"}})
     assert overridden.mode_on("coach_daily_reaction") == "on" and overridden.mode_on("coach_narratives") == "consolidated"
     # an explicit master overrides the profile's
-    assert _state(profile="PRESERVATION", scheduled_ai="on").scheduled_ai == "on"
-    assert _state(profile="PRESERVATION").scheduled_ai == "off"
+    assert _state(profile="PRESERVATION", scheduled_ai_except_extractors="on").scheduled_ai_except_extractors == "on"
+    assert _state(profile="PRESERVATION").scheduled_ai_except_extractors == "off"
 
 
 def test_a_typo_fails_loudly():
@@ -192,8 +258,8 @@ def test_expiry_reverts_the_masters_and_the_exceptions_too():
         "revert": {"profile": "BALANCED", "modes": {"coach_daily_reaction": {"mode": "off"}}},
     }
     during, after = _state(**doc), _state(now=datetime(2026, 4, 2, tzinfo=timezone.utc), **doc)
-    assert (during.scheduled_ai, during.exceptions) == ("off", ("chronicle",))
-    assert (after.profile, after.scheduled_ai, after.on_demand_ai, after.exceptions) == ("BALANCED", "on", "on", ())
+    assert (during.scheduled_ai_except_extractors, during.exceptions) == ("off", ("chronicle",))
+    assert (after.profile, after.scheduled_ai_except_extractors, after.on_demand_ai, after.exceptions) == ("BALANCED", "on", "on", ())
     assert after.mode_on("coach_narratives") == "weekly" and after.mode_on("coach_daily_reaction") == "off"
     assert after.mode_on("coach_narratives", "2026-03-20") == "off"
     assert op.narrative_mode_in(after, "2026-03-20").paused is True and op.narrative_mode_in(after, "2026-04-01").weekdays == (0,)
@@ -205,7 +271,7 @@ def test_a_pause_by_the_master_switch_is_dated_like_a_pause_by_mode():
     """The narratives' own mode stays `full`; the master is what stops them. Days before it, inside
     it and after it expired must each answer as they ran."""
     doc = {
-        "scheduled_ai": "off",
+        "scheduled_ai_except_extractors": "off",
         "modes": {"coach_narratives": {"mode": "full", "since": "2026-03-02", "prev": "full"}},
         "until": "2026-04-01T08:00:00Z",
         "revert": {"profile": "FULL"},
@@ -244,26 +310,6 @@ def test_a_future_since_takes_effect_on_its_day(monkeypatch):
         _Clock.at = datetime(2026, 3, 12, hour, minute, tzinfo=timezone.utc)
         answers.append((op.mode("coach_narratives"), op.allowed("coach_narratives"), op.narrative_mode().paused))
     assert answers == [("full", True, False), ("off", False, True)]
-
-
-def test_a_second_named_exception_is_a_data_change(monkeypatch):
-    """Whether any other key may be excepted from the scheduled master is the catalogue's
-    `EXCEPTION_KEYS` and nothing else: adding one there is enough for the validator and the decision."""
-    doc = {
-        "v": 1,
-        "profile": "PRESERVATION",
-        "change": CHANGE,
-        "exceptions": ["extractors"],
-        "modes": {
-            "extractors": {"mode": "on"},
-            "coach_narratives": {"mode": "off", "since": "2026-03-02", "prev": "full"},
-        },
-    }
-    assert op.validate(doc) == ["exceptions may only name ['chronicle']"]
-    monkeypatch.setattr(cat, "EXCEPTION_KEYS", ("chronicle", "extractors"))
-    assert op.validate(doc) == []
-    state = op.resolve(doc, NOW)
-    assert {k for k in cat.KEYS if k not in cat.ALWAYS and op.allowed_in(state, k, cat.SCHEDULED)} == {"extractors"}
 
 
 # ── the trigger of the current run, and the stop a caller sees ───────────────────────────

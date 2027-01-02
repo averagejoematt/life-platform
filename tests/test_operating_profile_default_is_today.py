@@ -44,7 +44,8 @@ from coach import narrative_cadence, narrative_stop  # noqa: E402
 _FULL_DOCUMENT = {
     "v": 1,
     "profile": "FULL",
-    "scheduled_ai": "on",
+    "all_ai": "on",
+    "scheduled_ai_except_extractors": "on",
     "on_demand_ai": "on",
     "exceptions": [],
     "modes": {"coach_narratives": {"mode": "full", "since": "2026-01-01", "prev": "full"}},
@@ -124,14 +125,15 @@ def test_the_reader_answers_full(parameter_state, caplog):
     assert (state.source == "parameter") is has_document, name
     default = op.DEFAULT
     assert (
-        (state.profile, state.scheduled_ai, state.on_demand_ai, state.exceptions)
+        (state.profile, state.all_ai, state.scheduled_ai_except_extractors, state.on_demand_ai, state.exceptions)
         == (
             default.profile,
-            default.scheduled_ai,
+            default.all_ai,
+            default.scheduled_ai_except_extractors,
             default.on_demand_ai,
             default.exceptions,
         )
-        == ("FULL", "on", "on", ())
+        == ("FULL", "on", "on", "on", ())
     )
     for key in cat.KEYS:
         for trigger in cat.DECIDED_TRIGGERS:
@@ -178,7 +180,7 @@ def test_no_profile_and_no_narrative_mode_retires_anything(monkeypatch):
         for narrative in cat.NARRATIVE_MODES:
             for master in cat.MASTER_VALUES:
                 entry = {"mode": narrative, "since": "2026-01-01", "prev": "full"}
-                doc = {**_FULL_DOCUMENT, "profile": profile, "scheduled_ai": master, "modes": {"coach_narratives": entry}}
+                doc = {**_FULL_DOCUMENT, "profile": profile, "scheduled_ai_except_extractors": master, "modes": {"coach_narratives": entry}}
                 assert op.validate(doc) == []
                 monkeypatch.setattr(op, "load", lambda doc=doc: doc)
                 assert op.narrative_mode(date(2026, 6, 1)).paused is (master == "off" or narrative in ("consolidated", "on_demand", "off"))
