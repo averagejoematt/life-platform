@@ -41,6 +41,11 @@ KNOWN_OPTIONAL: dict[tuple, str] = {
         "USER#matthew#SOURCE#mobility",
         "STATE#profile",
     ): "written the first time he marks a pose; get_profile tolerates absence (empty limits, and unverified poses stay out)",
+    (
+        "SYSTEM#narrative-pauses",
+        "DAYS#recorded",
+    ): "#6748 the ask grader's record of paused days — not written until the coach narratives are first paused; "
+    "narrative_pause_record.record() reads absence as no pause on record",
     ("USER#matthew#ledger", "TOTALS#current"): "zeroed/recreated by restart_ledger_reset (ADR-072)",
     (
         "USER#matthew#SOURCE#whoop",
