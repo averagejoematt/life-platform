@@ -302,6 +302,25 @@ def test_cdk_budget_amount_is_not_a_template_literal():
     assert len(bound) == 1 and isinstance(bound[0], ast.Call), "BUDGET_AMOUNT_USD must be derived by a call, not assigned a value"
 
 
+def test_account_spend_notices_sit_below_the_first_ceiling_notice_and_are_account_scoped():
+    """The second budget exists to speak earlier than the ceiling budget's first notice (50%), for this account alone."""
+    tree = ast.parse((_REPO / "cdk" / "stacks" / "core_stack.py").read_text(encoding="utf-8"))
+    marks = next(
+        ast.literal_eval(n.value)
+        for n in tree.body
+        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "ACCOUNT_SPEND_NOTICES_USD"
+    )
+    assert list(marks) == sorted(set(marks)) and marks[-1] < FAMILY.base * 0.5, marks
+    scoped = [
+        ast.unparse(kw.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "BudgetDataProperty"
+        for kw in node.keywords
+        if kw.arg == "cost_filters"
+    ]
+    assert scoped == ["{'LinkedAccount': [self.account]}"], scoped
+
+
 def test_doc_facts_gate_derives_its_allowed_set_from_the_same_module():
     """#2898 work item 5. The prose gate's BUDGET_OK is the shared derivation's output —
     it used to be a hand-typed set that had to be edited in the same commit as the thing

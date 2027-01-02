@@ -63,6 +63,9 @@ def _governor_budget_amount_usd() -> float | int:
 
 BUDGET_AMOUNT_USD: float | int = _governor_budget_amount_usd()
 
+# Actual month-to-date spend, in dollars, at which this account's own notice budget mails the owner (ascending).
+ACCOUNT_SPEND_NOTICES_USD: tuple[int, ...] = (60, 80)
+
 
 class CoreStack(Stack):
 
@@ -185,6 +188,36 @@ class CoreStack(Stack):
                 budget_limit=budgets.CfnBudget.SpendProperty(amount=BUDGET_AMOUNT_USD, unit="USD"),
             ),
             notifications_with_subscribers=_budget_notifications,
+        )
+
+        # ── Early spend notices for this account only ──
+        # The budget above carries five notifications and has no filter, so it covers every linked
+        # account and its first notice is half the ceiling. This second budget is scoped to this
+        # account and mails the same address at two fixed actual-spend marks below that. Its limit is
+        # the same derived ceiling (#2898); the thresholds are dollars, not shares of it. Notices
+        # only: nothing reads it, it has no actions, and the governor does not know about it.
+        budgets.CfnBudget(
+            self,
+            "AccountSpendNotices",
+            budget=budgets.CfnBudget.BudgetDataProperty(
+                budget_name="life-platform-account-spend-notices",
+                budget_type="COST",
+                time_unit="MONTHLY",
+                budget_limit=budgets.CfnBudget.SpendProperty(amount=BUDGET_AMOUNT_USD, unit="USD"),
+                cost_filters={"LinkedAccount": [self.account]},
+            ),
+            notifications_with_subscribers=[
+                budgets.CfnBudget.NotificationWithSubscribersProperty(
+                    notification=budgets.CfnBudget.NotificationProperty(
+                        notification_type="ACTUAL",
+                        comparison_operator="GREATER_THAN",
+                        threshold=_usd,
+                        threshold_type="ABSOLUTE_VALUE",
+                    ),
+                    subscribers=[budgets.CfnBudget.SubscriberProperty(subscription_type="EMAIL", address=budget_email)],
+                )
+                for _usd in ACCOUNT_SPEND_NOTICES_USD
+            ],
         )
 
         # ── Bedrock batch service role (#4777, ADR-132 as amended 2026-10-11) ──
