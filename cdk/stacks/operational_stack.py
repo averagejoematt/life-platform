@@ -36,6 +36,7 @@ from stacks import (
 )
 from stacks.constants import PILLOW_LAYER_ARN, TABLE_NAME  # CONF-01 / #936: one source for the table name (DR cutover)
 from stacks.lambda_helpers import add_table_schedule, create_platform_lambda, table_schedule
+from stacks.monitoring_profile import add_monitoring_audit  # #6747
 from stacks.recovery_export_key import add_recovery_export_key, grant_export_use  # #6352
 
 # ── #793 (2026-07-08): the public serving path moved OUT of this stack ───────
@@ -469,7 +470,7 @@ class OperationalStack(Stack):
         # denial-alarm log group, schedule row and import-map rows left with it.
 
         # ── 5. QA Smoke — daily 11:30 AM PT
-        create_platform_lambda(
+        qa_smoke = create_platform_lambda(
             self,
             "QaSmoke",
             function_name="life-platform-qa-smoke",
@@ -843,6 +844,10 @@ class OperationalStack(Stack):
         # dedicated life-platform-paging topic IN ADDITION to the digest. MCP
         # failure is not a reader outage; it stays digest-only.
         local_paging_topic = sns.Topic.from_topic_arn(self, "PagingTopic", PAGING_TOPIC_ARN)
+
+        # #6747: the consolidated monitoring audit's own schedules, grants and two alarms. Builds NOTHING unless the
+        # `monitoring_audit` context is `shadow` (stacks/monitoring_profile.py) — the default tree is unchanged.
+        add_monitoring_audit(self, qa_smoke, local_digest_topic, local_alerts_topic)
 
         def _canary_alarm(aid, aname, mname, page=False, description=None):
             a = cloudwatch.Alarm(

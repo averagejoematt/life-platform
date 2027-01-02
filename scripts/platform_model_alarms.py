@@ -346,7 +346,7 @@ def _factory_alarm_names(fn: ast.FunctionDef, bound: dict, consts: dict[str, str
     return []
 
 
-def extract_alarms() -> dict[str, dict]:
+def extract_alarms(include_unbuilt: bool = False) -> dict[str, dict]:
     """The alarm plane: every CDK-defined alarm with its routing class (#3314).
 
     The NAME inventory is deploy/alarm_discovery.py's (#795/#934 — the same count
@@ -363,7 +363,8 @@ def extract_alarms() -> dict[str, dict]:
     contract (`digest=True` + a `digest_topic` → digest, else the alerts topic).
     `via-composite` = the member routes nowhere itself; its composite does. A name the
     inventory holds that no trace reached is kept with routing `unresolved` — stated,
-    never guessed. The first slice (#2845) modeled 50 of these; the operator boots on
+    never guessed. An alarm behind a CDK context setting that is off (`ALARMS_BUILT_WHEN`,
+    #6747) is not live, so it is left out unless `include_unbuilt`. The first slice (#2845) modeled 50 of these; the operator boots on
     all of them.
     """
     ad = _load_alarm_discovery()
@@ -500,6 +501,9 @@ def extract_alarms() -> dict[str, dict]:
         # The inventory is the floor: a name it holds that no trace reached is kept, unresolved.
         for name in inventory.get(stack, []):
             here.setdefault(name, {"stack": stack, "kind": "metric", "routing": "unresolved", "via": "alarm_discovery-only (untraced)"})
+        if not include_unbuilt:
+            for name in ad._unbuilt_alarm_names(tree):
+                here.pop(name, None)
         alarms.update(here)
     _attach_reader_audience(alarms)
     return alarms

@@ -84,6 +84,7 @@ from operational import (
     week_agreement_qa,  # noqa: E402  (#3615 boxes 2+3: same-week fact + absence agreement)
     weight_truth_qa,  # noqa: E402
 )
+from operational.monitoring_audit_entry import audit_mode  # noqa: E402
 
 # #1921: the result vocabulary (Check + its partitions) and the run's own EMF
 # reporting live in operational/qa_check.py — one concern, lifted out when this
@@ -589,8 +590,7 @@ def check_receipt_replay():
 
 
 def _iso_week_id(dt):
-    iso = dt.isocalendar()
-    return f"{iso[0]}-W{iso[1]:02d}"
+    return f"{dt:%G-W%V}"
 
 
 def check_predict_week_freshness():
@@ -1316,6 +1316,7 @@ def check_steps():
 # ---------------------------------------------------------------------------
 
 
+@audit_mode  # #6747: a `mode: monitoring_audit` event runs only the report-only audit; every other event is unchanged
 def lambda_handler(event, context):
     dry_run = is_dry_run(event)
     try:

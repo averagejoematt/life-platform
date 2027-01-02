@@ -123,6 +123,23 @@ def zone(row: dict) -> str | None:
     return row.get("timezone") or None
 
 
+CDK_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cdk.json")
+
+
+def is_built(row: dict, context: dict | None = None) -> bool:
+    """Whether the app, under `cdk/cdk.json`'s own context, builds this row's schedule. A row with
+    `built_when` ({context key: value}, #6747) belongs to a resource behind a CDK context setting:
+    until the setting is committed there is no live schedule, so a reader that describes or checks
+    the LIVE schedules (the platform model, the I6 integration check) leaves the row out."""
+    wanted = row.get("built_when")
+    if not wanted:
+        return True
+    if context is None:
+        with open(CDK_JSON, encoding="utf-8") as fh:
+            context = json.load(fh).get("context", {})
+    return all(context.get(key) == value for key, value in wanted.items())
+
+
 def load(path: str | None = None) -> dict[str, dict]:
     """Every row, keyed as above, its zone RESOLVED (see the module docstring). Cached per path;
     callers must not mutate the result."""

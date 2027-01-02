@@ -170,12 +170,15 @@ def extract_lambdas() -> dict[str, dict]:
     # carries a cron literal any more. A row naming a function no stack builds is an orphan
     # and fails the generation (it would otherwise be a schedule the model shows and AWS lacks).
     stacks_text = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "cdk" / "stacks").glob("*.py")))
-    for key, row in sorted(_schedule_table().load().items()):
+    table = _schedule_table()
+    for key, row in sorted(table.load().items()):
         if row["function"] not in lambdas:
             if f'"{row["function"]}"' not in stacks_text:
                 raise ValueError(f"config/schedules.json[{key!r}] names {row['function']!r}, which no cdk/stacks/*.py builds")
             # Built under a module constant (mcp_stack's WARMER_FUNCTION_NAME) — outside the
             # lambdas plane, exactly as before #4284; its rows stay out of the schedules plane too.
+            continue
+        if not table.is_built(row):  # behind a CDK context setting that is off: no live schedule (#6747)
             continue
         entry = {"expr": row["expression"], "resolution": "table", "key": key}
         if row.get("timezone"):
