@@ -279,3 +279,14 @@ def test_the_workflow_runs_the_checker_on_every_input_of_the_contract():
         assert path in text, f"{path} is not in the workflow's path filter"
     assert "run: python3 deploy/check_monitoring_profile.py\n" in text  # unpiped: its exit code is the verdict
     assert "pip install --quiet -r cdk/requirements.txt" in text and "aws-role" not in text
+
+
+def test_every_synthesized_tree_names_both_settings():
+    """cdk.json's own context is laid under each tree, so a tree that left a setting out would change
+    meaning the day that setting is switched on (it did: the default tree, at activation)."""
+    registry = checker.registry
+    keys = {registry.AUDIT_CONTEXT_KEY, registry.PROFILE_CONTEXT_KEY}
+    for tree in (checker.AUDIT_OFF, checker.SHADOW_FULL, checker.SHADOW_AUDIT, checker.AUDIT_ALONE):
+        assert set(tree) == keys
+    assert checker.AUDIT_OFF[registry.AUDIT_CONTEXT_KEY] == registry.AUDIT_OFF
+    assert checker.AUDIT_ALONE[registry.AUDIT_CONTEXT_KEY] == registry.AUDIT_OFF
