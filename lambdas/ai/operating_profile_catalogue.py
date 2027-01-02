@@ -375,7 +375,7 @@ AI_JOBS: tuple = (
 SCHEDULE_ROWS_WITHOUT_MODEL_CALL: dict[str, str] = {
     "wednesday-chronicle#OwnerWordsQuestionTuesday": "one fixed question by email (_send_tuesday_question)",
     "chronicle-approve": "the daily sweep holds a stale draft; only the owner's approval click indexes one",
-    "telegram-coach-worker#TelegramEveningCheckin": "one fixed prompt, no model (coach/evening_checkin.py)",
+    "telegram-coach-worker#TelegramEveningCheckin": "sends one fixed prompt and calls no model",
     "hevy-backfill#HevyReconciliation": "compares the vendor's workout count with the stored rows",
     "hevy-backfill#HevyTemplateIndexRebuild": "republishes the exercise template index from the vendor's catalogue",
     "life-platform-mcp-warmer": "the nightly cache warmer runs two deterministic data tools (mcp/warmer.py)",
