@@ -720,6 +720,18 @@
       "stack": "mcp_stack",
       "via": "declaration"
     },
+    "monitoring-audit-critical-failed": {
+      "kind": "metric",
+      "routing": "digest+urgent",
+      "stack": "monitoring_profile",
+      "via": "declaration"
+    },
+    "monitoring-audit-silent": {
+      "kind": "metric",
+      "routing": "digest+urgent",
+      "stack": "monitoring_profile",
+      "via": "declaration"
+    },
     "nightly-predraft-missing": {
       "kind": "metric",
       "routing": "digest",
@@ -1160,9 +1172,9 @@
   ],
   "cost_surface": {
     "ai_features": 31,
-    "alarms": 157,
-    "emf_namespaces": 34,
-    "schedules": 99,
+    "alarms": 159,
+    "emf_namespaces": 35,
+    "schedules": 101,
     "secrets": 31
   },
   "edges": [
@@ -7949,6 +7961,18 @@
           "key": "life-platform-qa-smoke",
           "resolution": "table",
           "tz": "America/Los_Angeles"
+        },
+        {
+          "expr": "cron(45 11 * * ? *)",
+          "key": "life-platform-qa-smoke#MonitoringAuditMidday",
+          "resolution": "table",
+          "tz": "America/Los_Angeles"
+        },
+        {
+          "expr": "cron(45 23 * * ? *)",
+          "key": "life-platform-qa-smoke#MonitoringAuditNight",
+          "resolution": "table",
+          "tz": "America/Los_Angeles"
         }
       ],
       "stack": "operational_stack",
@@ -8593,11 +8617,11 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 157,
+      "alarms": 159,
       "alarms_by_routing": {
         "digest": 112,
         "digest+paging": 2,
-        "digest+urgent": 10,
+        "digest+urgent": 12,
         "paging": 2,
         "paging+urgent": 2,
         "urgent": 26,
@@ -8618,7 +8642,7 @@
       "privacy_sources_owner_only": 29,
       "privacy_sources_owner_published": 3,
       "scheduled_lambdas": 81,
-      "schedules": 99
+      "schedules": 101
     },
     "coverage": {
       "edge_sites": {
@@ -10179,6 +10203,24 @@
       "expr": "cron(30 11 ? * * *)",
       "lambda": "life-platform-qa-smoke",
       "local": "11:30",
+      "resolution": "table",
+      "stack": "operational_stack",
+      "tz": "America/Los_Angeles",
+      "utc": null
+    },
+    {
+      "expr": "cron(45 11 * * ? *)",
+      "lambda": "life-platform-qa-smoke",
+      "local": "11:45",
+      "resolution": "table",
+      "stack": "operational_stack",
+      "tz": "America/Los_Angeles",
+      "utc": null
+    },
+    {
+      "expr": "cron(45 23 * * ? *)",
+      "lambda": "life-platform-qa-smoke",
+      "local": "23:45",
       "resolution": "table",
       "stack": "operational_stack",
       "tz": "America/Los_Angeles",
