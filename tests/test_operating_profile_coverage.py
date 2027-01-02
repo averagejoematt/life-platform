@@ -24,7 +24,9 @@ row; there is no list to add it to instead.
 LIMIT: the unit is a schedule row, not a model-calling stage. A single run with two stages under two
 keys (the daily brief; the nightly smoke check, which judges prose AND repairs the recall index) is
 found as one caller, and a second stage with no row of its own is not seen here. Each stage also
-passes a budget feature, and rule 2 is what makes a NEW feature name its key.
+passes a budget feature, and rule 2 is what makes a NEW feature name its key. A model call placed
+inline in a shared `lambda_handler` IS found, except in a handler that already holds one for another
+door (`INLINE_HANDLERS`).
 
 Discovery is `tests/operating_profile_reach.py` (what it sees and does not see is stated there).
 The pure check functions below take their inputs as arguments; the planted cases at the bottom
@@ -154,6 +156,22 @@ def schedule_gaps(jobs, rows: dict, calling: dict, without_call: dict) -> list[s
     return gaps
 
 
+#: handler file → the functions through which something OTHER than a schedule reaches a model.
+#: With `BRANCHES` these are every way from the handler to a model, so a call placed in the handler
+#: itself, or behind a new function, is a path that passes through none of them.
+OTHER_DOORS: dict[str, tuple] = {
+    "lambdas/emails/chronicle_approve_lambda.py": ("_handle",),  # the owner's click
+    "lambdas/coach/coach_history_summarizer.py": ("_run_stance",),  # the weekly run's second call, and the event refresh
+    "mcp_server.py": ("mcp.handler.handle_tools_call", "mcp.handler.handle_tools_list"),  # both read the tool registry
+    "lambdas/ingestion/hevy_backfill_lambda.py": ("reextract_training_notes",),  # a repair run by hand
+}
+
+#: The handlers that themselves hold a model call, so the check above cannot be made for them.
+INLINE_HANDLERS = {
+    "lambdas/coach/telegram_worker_lambda.py": "the reply to an inbound message is written in lambda_handler itself",
+}
+
+
 def needs_branches(jobs, rows: dict, calling: dict) -> set:
     """Schedule rows that one path for the whole function cannot judge: the function has several
     rows, or a job that something other than a schedule triggers."""
@@ -261,6 +279,37 @@ def test_each_schedule_row_of_a_shared_function_is_judged_by_the_code_it_runs():
     paths = {key: reach.branch_reach(deployed[rows[key]], branch) for key, branch in BRANCHES.items()}
     gaps = branch_gaps(cat.AI_JOBS, needed, paths)
     assert not gaps, "the catalogue and the scheduled code disagree:\n  " + "\n  ".join(gaps)
+
+
+def test_no_shared_handler_reaches_a_model_outside_its_named_branches():
+    deployed, rows = reach.deployed_functions(), reach.schedule_rows()
+    named: dict[str, set] = {}
+    for key, branch in BRANCHES.items():
+        named.setdefault(deployed[rows[key]], set()).add(branch)
+    assert set(OTHER_DOORS) | set(INLINE_HANDLERS) <= set(named), "a row for a handler that is not shared"
+    loose = {}
+    for path, branches in named.items():
+        found = reach.handler_reach_outside(path, frozenset(branches | set(OTHER_DOORS.get(path, ()))))
+        if path in INLINE_HANDLERS:
+            assert len(found) == 2, f"{path} no longer calls a model in its handler — remove it from INLINE_HANDLERS: {found}"
+        elif found:
+            loose[path] = " > ".join(found)
+        # each door is needed: without it the path it stands for is found
+        for door in OTHER_DOORS.get(path, ()):
+            rest = branches | set(OTHER_DOORS[path]) - {door}
+            assert reach.handler_reach_outside(path, frozenset(rest)), f"{path}: {door} reaches no model — remove it"
+    assert not loose, f"a handler reaches a model by a way neither BRANCHES nor OTHER_DOORS names: {loose}"
+
+
+def test_planted_a_model_call_inline_in_a_handler_branch_is_found(tmp_path, monkeypatch):
+    source = (
+        "from ai import bedrock_client\n\n\ndef _quiet():\n    return 1\n\n\n"
+        "def lambda_handler(event, context):\n    if event.get('sweep'):\n        {}\n    return _quiet()\n"
+    )
+    for name, line, hit in (("inline_h", "return bedrock_client.invoke({})", True), ("quiet_h", "return 2", False)):
+        (tmp_path / f"{name}.py").write_text(source.replace("{}", line, 1))
+        found = reach.handler_reach_outside(str(tmp_path / f"{name}.py"), frozenset({"_quiet"}))
+        assert bool(found) is hit, (name, found)
 
 
 def test_the_recall_repair_in_the_smoke_check_has_its_own_row():
