@@ -1,0 +1,433 @@
+"""operating_profile.py — read the operating profile and answer "may this AI job run?" (#6748).
+
+One SSM String parameter, `/life-platform/operating-profile`, states the mode of each AI
+capability. Its vocabulary (keys, modes, profiles) is `ai/operating_profile_catalogue.py`.
+
+    {"v": 1, "profile": "FULL", "scheduled_ai": "on", "on_demand_ai": "on", "exceptions": [],
+     "modes": {"coach_narratives": {"mode": "full", "since": "2027-01-01", "prev": "full"}},
+     "until": null, "revert": null,
+     "change": {"who": "owner", "why": "...", "made_at": "2027-01-01T20:00:00Z", "review_on": "2027-02-01"}}
+
+THE DEFAULT IS TODAY. With the parameter absent, unreadable or invalid, every answer here is the
+`FULL` profile: every key runs, both master switches are on, coach narratives are `full`. So
+shipping this module, and later wiring callers to it, changes nothing until the parameter is
+written (`tests/test_operating_profile_default_is_today.py`).
+
+The decision, in this order (`allowed`):
+
+  1. a key in `ALWAYS` (the publish-time privacy classifier) runs;
+  2. a scheduled job is refused while `scheduled_ai` is `off`, unless its key is in the
+     parameter's `exceptions` — the Chronicle included: it runs only when named there;
+  3. an on-demand job is refused while `on_demand_ai` is `off` — independent of rule 2;
+  4. otherwise the key's mode decides.
+
+The budget tier (`ai/budget_guard.py`) is a separate, later rule and is not read here.
+
+Three states of the parameter, each named in the log:
+
+  * absent               — INFO `OPERATING_PROFILE_ABSENT`: the expected state until it is written;
+  * unreadable / invalid — ERROR `OPERATING_PROFILE_UNREADABLE reason=<class>` (a revoked grant,
+                           an SSM error, a body that is not JSON, a document that fails
+                           `validate`). The marker is stable so a metric filter can match it;
+  * readable             — the document, cached for five minutes like the budget tier.
+
+Expiry is computed, never scheduled: once `until` has passed, `resolve` returns the `revert`
+state and records the change in the key's history, so nothing has to run for a pause to end.
+
+Mode history: a key's entry carries `since` (a Pacific day) and `prev`, so `mode(key, day)`
+answers for a PAST day with the mode that was in force then. A monitor that judges yesterday
+must not judge it by today's mode. A named profile and a master switch change the coach
+narratives too, so a document under which they do not run in full must carry a `coach_narratives`
+entry whatever caused it; its `since` is the day that state began. A `since` in the future takes
+effect on its day. The master switches themselves hold from the moment the document is read.
+
+Pure functions (`validate`, `resolve`, `allowed`, `mode_on`) take the document, the state and the
+clock as arguments. Only `load` touches SSM.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import json
+import logging
+import os
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Iterator, Mapping, Optional
+
+import boto3
+from botocore.exceptions import ClientError
+from common.pacific_time import PACIFIC, parse_day_key, parse_iso_utc
+
+from ai import operating_profile_catalogue as cat
+from ai.budget_guard import BudgetExceeded
+
+logger = logging.getLogger(__name__)
+
+PARAMETER = os.environ.get("OPERATING_PROFILE_PARAM", "/life-platform/operating-profile")
+VERSION = 1
+_REGION = os.environ.get("AWS_REGION", "us-west-2")
+_CACHE_TTL_S = 300  # the budget tier's window: a change takes effect within five minutes
+
+ABSENT_MARKER = "OPERATING_PROFILE_ABSENT"
+UNREADABLE_MARKER = "OPERATING_PROFILE_UNREADABLE"
+
+_TOP_LEVEL = ("v", "profile", "scheduled_ai", "on_demand_ai", "exceptions", "modes", "until", "revert", "change")
+_REVERT_FIELDS = ("profile", "scheduled_ai", "on_demand_ai", "exceptions", "modes")
+_CHANGE_REQUIRED = ("who", "why", "made_at", "review_on")
+
+
+class ProfilePaused(BudgetExceeded):
+    """An AI job the operating profile has switched off. A subclass of `BudgetExceeded`, so a
+    caller that already skips cleanly on a budget stop skips the same way on a profile stop."""
+
+
+class UnknownKeyError(KeyError):
+    """A governing key with no `KEYS` row — a typo fails loudly, never as a silent allow."""
+
+
+# ── Validation ──────────────────────────────────────────────────────────────────────────
+def _one_of(value: Any, options: Any) -> bool:
+    """A string drawn from `options`. Anything JSON can hold that is not a string is refused, never raised on."""
+    return isinstance(value, str) and value in options
+
+
+def _validate_modes(modes: Any, where: str, history_fields: bool) -> list[str]:
+    if not isinstance(modes, dict):
+        return [f"{where} must be an object"]
+    errors = []
+    for key, entry in modes.items():
+        spec = cat.KEYS.get(key)
+        if spec is None:
+            errors.append(f"{where}.{key}: unknown key")
+            continue
+        if not isinstance(entry, dict) or "mode" not in entry:
+            errors.append(f"{where}.{key}: must be an object with a mode")
+            continue
+        allowed_fields = ("mode", "since", "prev") if history_fields else ("mode",)
+        extra = sorted(set(entry) - set(allowed_fields))
+        if extra:
+            errors.append(f"{where}.{key}: unexpected fields {extra}")
+        if not _one_of(entry["mode"], spec.modes):
+            errors.append(f"{where}.{key}: mode {entry['mode']!r} is not one of {sorted(spec.modes)}")
+        if not history_fields:
+            continue
+        since, prev = entry.get("since"), entry.get("prev")
+        if (since is None) != (prev is None):
+            errors.append(f"{where}.{key}: since and prev come together")
+        if spec.history and since is None:
+            errors.append(f"{where}.{key}: since and prev are required")
+        if since is not None and (not isinstance(since, str) or parse_day_key(since) is None):
+            errors.append(f"{where}.{key}: since must be a YYYY-MM-DD day")
+        if prev is not None and not _one_of(prev, spec.modes):
+            errors.append(f"{where}.{key}: prev {prev!r} is not one of {sorted(spec.modes)}")
+    return errors
+
+
+def _validate_settings(doc: Mapping[str, Any], where: str, history_fields: bool) -> list[str]:
+    """The fields the document and its `revert` share: profile, masters, exceptions, modes."""
+    errors = []
+    if not _one_of(doc.get("profile"), cat.PROFILES):
+        errors.append(f"{where}profile must be one of {sorted(cat.PROFILES)}")
+    for master in ("scheduled_ai", "on_demand_ai"):
+        if master in doc and not _one_of(doc[master], cat.MASTER_VALUES):
+            errors.append(f"{where}{master} must be one of {list(cat.MASTER_VALUES)}")
+    if "exceptions" in doc:
+        exceptions = doc["exceptions"]
+        if not isinstance(exceptions, list) or any(not _one_of(e, cat.EXCEPTION_KEYS) for e in exceptions):
+            errors.append(f"{where}exceptions may only name {list(cat.EXCEPTION_KEYS)}")
+    if "modes" in doc:
+        errors += _validate_modes(doc["modes"], f"{where}modes", history_fields)
+    return errors
+
+
+def _scheduled_narrative_mode(settings: Mapping[str, Any]) -> str:
+    """The narrative mode a SCHEDULED run gets under these settings: `off` while the scheduled
+    master is off and the narratives are not excepted, else the key's own mode."""
+    profile = cat.PROFILES[settings["profile"]]
+    exceptions = settings.get("exceptions", profile.exceptions)
+    if settings.get("scheduled_ai", profile.scheduled_ai) == cat.OFF and cat.COACH_NARRATIVES not in exceptions:
+        return cat.OFF
+    entry = (settings.get("modes") or {}).get(cat.COACH_NARRATIVES)
+    return entry["mode"] if entry else profile.modes[cat.COACH_NARRATIVES]
+
+
+def _validate_history(doc: Mapping[str, Any]) -> list[str]:
+    """The cross-field rules that keep a past day answerable. Runs on otherwise valid documents."""
+    errors = []
+    modes = doc.get("modes") or {}
+    if cat.COACH_NARRATIVES not in modes and _scheduled_narrative_mode(doc) != _scheduled_narrative_mode({"profile": cat.DEFAULT_PROFILE}):
+        errors.append(f"modes.{cat.COACH_NARRATIVES} is required: this document changes the narratives, so it must say since when")
+    until = _instant(doc["until"]) if doc.get("until") else None
+    if until is not None:
+        last = until.astimezone(PACIFIC).strftime("%Y-%m-%d")
+        errors += [f"modes.{key}: since is after until" for key, entry in modes.items() if (entry.get("since") or "") > last]
+    return errors
+
+
+def validate(doc: Any) -> list[str]:
+    """Every reason `doc` is not a valid operating-profile document; empty when it is valid."""
+    if not isinstance(doc, dict):
+        return ["the document must be a JSON object"]
+    errors = []
+    unknown = sorted(set(doc) - set(_TOP_LEVEL))
+    if unknown:
+        errors.append(f"unknown fields {unknown}")
+    if doc.get("v") != VERSION:
+        errors.append(f"v must be {VERSION}")
+    errors += _validate_settings(doc, "", history_fields=True)
+
+    until, revert = doc.get("until"), doc.get("revert")
+    if until is not None and (not isinstance(until, str) or _instant(until) is None):
+        errors.append("until must be an ISO-8601 instant with an offset")
+    if until is not None and revert is None:
+        errors.append("revert is required when until is set")
+    if revert is not None:
+        if not isinstance(revert, dict):
+            errors.append("revert must be an object")
+        else:
+            extra = sorted(set(revert) - set(_REVERT_FIELDS))
+            if extra:
+                errors.append(f"revert: unexpected fields {extra}")
+            errors += _validate_settings(revert, "revert.", history_fields=False)
+
+    change = doc.get("change")
+    if not isinstance(change, dict):
+        errors.append("change is required")
+    else:
+        missing = [f for f in _CHANGE_REQUIRED if not isinstance(change.get(f), str) or not change.get(f)]
+        if missing:
+            errors.append(f"change is missing {missing}")
+    return errors or _validate_history(doc)
+
+
+def _instant(value: str) -> Optional[datetime]:
+    """An ISO instant that states its own offset, or None. A bare local time is refused: an
+    expiry must not depend on where the reader runs."""
+    text = value.strip()
+    if not (text.endswith(("Z", "z")) or "+" in text[10:] or "-" in text[10:]):
+        return None
+    return parse_iso_utc(text)
+
+
+# ── The resolved state ──────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class State:
+    """What is in force at one instant. `history[key]` is the key's mode over time: ascending
+    `(since_day, mode)` pairs, the first with an empty day (the mode before any recorded change)."""
+
+    profile: str
+    scheduled_ai: str
+    on_demand_ai: str
+    exceptions: tuple
+    history: Mapping[str, tuple]
+    #: The same shape for the narratives as SCHEDULED runs see them: the master switch included.
+    scheduled_narratives: tuple
+    source: str  # "default" | "parameter" | "revert"
+
+    def mode_on(self, key: str, day: Optional[str] = None) -> str:
+        """The mode of `key` on Pacific day `day` (YYYY-MM-DD); the newest recorded mode when day is None."""
+        try:
+            entries = self.history[key]
+        except KeyError:
+            raise UnknownKeyError(f"unknown operating-profile key {key!r} — add a row to operating_profile_catalogue.KEYS") from None
+        return _at(entries, day)
+
+
+def _at(entries: tuple, day: Optional[str]) -> str:
+    if day is None:
+        return entries[-1][1]
+    current = entries[0][1]
+    for since, value in entries[1:]:
+        if since <= day:
+            current = value
+    return current
+
+
+def _extended(entries: tuple, day: str, value: str) -> tuple:
+    return entries if entries[-1][1] == value else entries + ((day, value),)
+
+
+def _settings_state(settings: Mapping[str, Any], source: str) -> State:
+    profile = cat.PROFILES[settings["profile"]]
+    history: dict[str, tuple] = {}
+    entries = settings.get("modes") or {}
+    for key in cat.KEYS:
+        entry = entries.get(key)
+        if entry is None:
+            history[key] = (("", profile.modes[key]),)
+        elif entry.get("since") is not None:
+            history[key] = (("", entry["prev"]), (entry["since"], entry["mode"]))
+        else:
+            history[key] = (("", entry["mode"]),)
+    scheduled = _scheduled_narrative_mode(settings)
+    return State(
+        profile=settings["profile"],
+        scheduled_ai=settings.get("scheduled_ai", profile.scheduled_ai),
+        on_demand_ai=settings.get("on_demand_ai", profile.on_demand_ai),
+        exceptions=tuple(settings.get("exceptions", profile.exceptions)),
+        history=history,
+        scheduled_narratives=history[cat.COACH_NARRATIVES][:-1] + ((history[cat.COACH_NARRATIVES][-1][0], scheduled),),
+        source=source,
+    )
+
+
+DEFAULT = _settings_state({"profile": cat.DEFAULT_PROFILE}, "default")
+
+
+def resolve(doc: Optional[Mapping[str, Any]], now: datetime) -> State:
+    """The state in force at `now` for a VALIDATED document (None: the default).
+
+    After `until`, the answer is the `revert` settings. Each key whose mode the expiry changed
+    gains a history entry dated the Pacific day of `until`, so days inside the window still
+    answer with the mode they ran under — a window the master switch caused included.
+    """
+    if doc is None:
+        return DEFAULT
+    before = _settings_state(doc, "parameter")
+    until = _instant(doc["until"]) if doc.get("until") else None
+    if until is None or now < until:
+        return before
+    after = _settings_state(doc["revert"], "revert")
+    expired_on = until.astimezone(PACIFIC).strftime("%Y-%m-%d")
+    return State(
+        profile=after.profile,
+        scheduled_ai=after.scheduled_ai,
+        on_demand_ai=after.on_demand_ai,
+        exceptions=after.exceptions,
+        history={key: _extended(before.history[key], expired_on, after.history[key][-1][1]) for key in cat.KEYS},
+        scheduled_narratives=_extended(before.scheduled_narratives, expired_on, after.scheduled_narratives[-1][1]),
+        source="revert",
+    )
+
+
+def allowed_in(state: State, key: str, trigger: str, day: Optional[str] = None) -> bool:
+    """The decision for one key under one trigger (module docstring: the four rules, in order)."""
+    if key not in cat.KEYS:
+        raise UnknownKeyError(f"unknown operating-profile key {key!r} — add a row to operating_profile_catalogue.KEYS")
+    if trigger not in cat.DECIDED_TRIGGERS:
+        raise ValueError(f"trigger must be one of {cat.DECIDED_TRIGGERS}, not {trigger!r}")
+    if key in cat.ALWAYS:
+        return True
+    if trigger == cat.SCHEDULED and state.scheduled_ai == cat.OFF and key not in state.exceptions:
+        return False
+    if trigger == cat.ON_DEMAND and state.on_demand_ai == cat.OFF:
+        return False
+    return trigger in cat.KEYS[key].modes[state.mode_on(key, day)]
+
+
+def narrative_mode_in(state: State, day: Optional[str] = None) -> cat.NarrativeMode:
+    """What the coach-narrative mode in force on `day` means to the cadence predicates. While
+    `scheduled_ai` is off and the narratives are not excepted, a scheduled narrative is not
+    written whatever the mode, so those days — and only those — answer with the `off` row."""
+    return cat.NARRATIVE_MODES[_at(state.scheduled_narratives, day)]
+
+
+# ── The SSM read ────────────────────────────────────────────────────────────────────────
+_cache: dict[str, Any] = {"doc": None, "ts": 0.0, "reason": ""}
+_ssm = None
+_SSM_INIT_LOCK = threading.Lock()  # boto3 client CREATION is not thread-safe (budget_guard, #3419)
+
+
+def _client():
+    global _ssm
+    if _ssm is None:
+        with _SSM_INIT_LOCK:
+            if _ssm is None:
+                _ssm = boto3.client("ssm", region_name=_REGION)
+    return _ssm
+
+
+def _read() -> tuple[Optional[dict], str]:
+    """One uncached read → (document or None, reason). Never raises. An empty reason means a
+    valid document was read; every other outcome names its class and returns None (the default)."""
+    try:
+        raw = _client().get_parameter(Name=PARAMETER)["Parameter"]["Value"]
+    except ClientError as e:
+        code = str((getattr(e, "response", None) or {}).get("Error", {}).get("Code") or "UnknownCode")
+        if code == "ParameterNotFound":
+            logger.info("%s param=%s — using the default profile (%s)", ABSENT_MARKER, PARAMETER, cat.DEFAULT_PROFILE)
+            return None, "ParameterNotFound"
+        return None, _unreadable(f"ClientError.{code}", str(e))
+    except Exception as e:  # noqa: BLE001 — the reader must never take a job down
+        return None, _unreadable(f"Unexpected.{type(e).__name__}", str(e))
+    try:
+        doc = json.loads(raw)
+    except (TypeError, ValueError) as e:
+        return None, _unreadable("InvalidJSON", str(e))
+    try:
+        errors = validate(doc)
+    except Exception as e:  # noqa: BLE001 — a validator fault is an unreadable document, never a crash
+        return None, _unreadable(f"Unexpected.{type(e).__name__}", str(e))
+    if errors:
+        return None, _unreadable("InvalidDocument", "; ".join(errors))
+    return doc, ""
+
+
+def _unreadable(reason: str, detail: str) -> str:
+    logger.error("%s reason=%s param=%s detail=%s", UNREADABLE_MARKER, reason, PARAMETER, detail)
+    return reason
+
+
+def load() -> Optional[dict]:
+    """The validated parameter document, cached for five minutes; None when it is absent,
+    unreadable or invalid (callers then get the default profile)."""
+    now = time.time()
+    if now - _cache["ts"] < _CACHE_TTL_S:
+        return _cache["doc"]
+    doc, reason = _read()
+    _cache.update(doc=doc, reason=reason, ts=now)
+    return doc
+
+
+def state(now: Optional[datetime] = None) -> State:
+    """The state in force now."""
+    return resolve(load(), now or datetime.now(timezone.utc))
+
+
+def _day(day: Any, now: datetime) -> str:
+    """`day` (a date or YYYY-MM-DD) as a day key; the Pacific day of `now` when omitted."""
+    return now.astimezone(PACIFIC).strftime("%Y-%m-%d") if day is None else str(day)[:10]
+
+
+def mode(key: str, day: Any = None) -> str:
+    """The mode of `key` on `day` (a date or YYYY-MM-DD, Pacific); today's mode when omitted."""
+    now = datetime.now(timezone.utc)
+    return state(now).mode_on(key, _day(day, now))
+
+
+def allowed(key: str, trigger: Optional[str] = None) -> bool:
+    """True if a job governed by `key` may run now. `trigger` defaults to the current one."""
+    now = datetime.now(timezone.utc)
+    return allowed_in(state(now), key, trigger or current_trigger(), _day(None, now))
+
+
+def narrative_mode(day: Any = None) -> cat.NarrativeMode:
+    """The coach-narrative mode in force on `day` (today when omitted), as the cadence predicates read it."""
+    now = datetime.now(timezone.utc)
+    return narrative_mode_in(state(now), _day(day, now))
+
+
+# ── The trigger of the current run ──────────────────────────────────────────────────────
+_TRIGGER: contextvars.ContextVar = contextvars.ContextVar("operating_profile_trigger", default=cat.SCHEDULED)
+
+
+def current_trigger() -> str:
+    """`scheduled` unless an on-demand entry point has said otherwise for this run."""
+    return _TRIGGER.get()
+
+
+@contextlib.contextmanager
+def as_trigger(trigger: str) -> Iterator[None]:
+    """Run a block under `trigger`. An on-demand entry point wraps its work in
+    `as_trigger("on_demand")` so the two master switches stay independent."""
+    if trigger not in cat.DECIDED_TRIGGERS:
+        raise ValueError(f"trigger must be one of {cat.DECIDED_TRIGGERS}, not {trigger!r}")
+    token = _TRIGGER.set(trigger)
+    try:
+        yield
+    finally:
+        _TRIGGER.reset(token)
