@@ -1247,10 +1247,20 @@ report. It makes no model call, changes no alarm and sends nothing.
 | `monitoring_audit` | `off` (default), `shadow` | `shadow` builds the audit's own resources: its two schedules (`life-platform-qa-smoke#MonitoringAuditMidday` and `#MonitoringAuditNight`, platform time zone, 12 h apart), its read grants, and the alarms `monitoring-audit-critical-failed` and `monitoring-audit-silent` |
 | `monitoring_profile` | `full` (default), `audit` | `full` creates every declared alarm. `audit` does not create the alarms the registry lists as replaced; it requires `shadow`. **`audit` is selected nowhere** (`tests/test_monitoring_audit_registry_6747.py` holds that) |
 
-The two alarms: `monitoring-audit-critical-failed` is red when a run reports a failing critical
-check or the function raises. `monitoring-audit-silent` is red when no audit run has COMPLETED for 14
-hours (about 2 hours after a missed slot). It reads `RunCompleted`, which only the audit path writes,
-so the nightly sweep and deploy-triggered invokes of the same function cannot hide a missed audit.
+The two alarms. `monitoring-audit-critical-failed` is red for 24 hours after a run finds a critical
+condition that began failing, or became unreadable, since the run before. A red that only stands does
+not hold it; standing ones are in every report (`verdict.standing_critical`). The first run ever is the
+baseline and counts none as new. `monitoring-audit-silent` is red while fewer than two audit runs have
+COMPLETED in 26 hours: about 2 hours after a missed slot, and still at the next daily email even
+though the run after it succeeded. It reads `RunCompleted`, which only a complete audit sets to 1, so
+neither another invocation of the same function nor an audit that could not read its conditions can
+hide a missed one. After activation it is red until the second run.
+
+**What it can miss.** A condition is evaluated on windows that slide through the look-back (14 hours),
+so it is missed only if it held for less than its step: 1 minute for alarm periods up to an hour, 5
+minutes above that, 30 minutes for daily and weekly percentiles and metric expressions, and 30 minutes
+for an absence (a job that is a few minutes late is not a missed job). Each report names every condition
+above 5 minutes (`blind_spot_seconds.longer`) and what the run asked of the metric store (`reads`).
 
 With neither key set, no template contains any of it, and the function code path is inert: the
 audit runs only for an event whose `mode` is `monitoring_audit`, which only its own schedules send.
@@ -1276,7 +1286,7 @@ condition with no datapoint to judge reports `no_data` and is named in the verdi
 **Exercising a check.** An event with a `synthetic` block evaluates fixture observations instead of the
 metric store, so no queue, table or setting is touched. The shape is in the docstring of
 `lambdas/operational/monitoring_audit.py`; `emit_verdict: true` is the only way one reaches a metric,
-and it reaches only the audit-failed alarm. Invoking the function is an AWS write: ask first.
+and it reaches only the critical-failed alarm. Invoking the function is an AWS write: ask first.
 
 **Changing an alarm in `cdk/stacks`.** The audit evaluates the conditions in
 `lambdas/operational/monitoring_audit_specs.json`, which is GENERATED from the synthesized

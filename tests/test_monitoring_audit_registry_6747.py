@@ -48,7 +48,7 @@ from operational import (
 
 STACKS = ROOT / "cdk" / "stacks"
 PROFILE_MODULE = STACKS / "monitoring_profile.py"
-ALARMS = pma.extract_alarms()
+ALARMS = pma.extract_alarms(include_unbuilt=True)  # every DECLARED alarm, built or behind a context setting
 CONDITIONS = audit.load_conditions()
 
 
@@ -159,7 +159,13 @@ def _profile_tree() -> ast.Module:
 def test_the_stack_literals_equal_the_registry_constants():
     tree = _profile_tree()
     literals = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
-    for constant in (*registry.AUDIT_ALARMS, *registry.AUDIT_SCHEDULE_KEYS, registry.AUDIT_NAMESPACE, registry.HEARTBEAT_METRIC):
+    for constant in (
+        *registry.AUDIT_ALARMS,
+        *registry.AUDIT_SCHEDULE_KEYS,
+        registry.AUDIT_NAMESPACE,
+        registry.HEARTBEAT_METRIC,
+        registry.NEW_CRITICAL_METRIC,
+    ):
         assert constant in literals, f"{constant!r} is not a literal in cdk/stacks/monitoring_profile.py"
     declared = {
         kw.value.value
@@ -200,6 +206,54 @@ def test_the_audit_schedules_are_declared_live_only_when_the_context_builds_them
 
         modelled = {s.get("key") for s in gpm.extract_lambdas()[registry.AUDIT_FUNCTION]["schedules"]}
         assert registry.AUDIT_FUNCTION in modelled and not modelled & set(registry.AUDIT_SCHEDULE_KEYS)
+
+
+def _discovery():
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import alarm_discovery
+
+    return alarm_discovery
+
+
+def test_the_audit_alarms_are_modelled_live_only_when_the_context_builds_them():
+    """The live census compares CloudWatch with the model by name, so an alarm no template holds may
+    not be in the model — and no other alarm may leave it this way."""
+    discovery, tree = _discovery(), _profile_tree()
+    on = {registry.AUDIT_CONTEXT_KEY: registry.AUDIT_SHADOW}
+    assert discovery._unbuilt_alarm_names(tree, context={}) == set(registry.AUDIT_ALARMS)
+    assert discovery._unbuilt_alarm_names(tree, context={registry.AUDIT_CONTEXT_KEY: registry.AUDIT_OFF}) == set(registry.AUDIT_ALARMS)
+    assert discovery._unbuilt_alarm_names(tree, context=on) == set()
+
+    everywhere = {}
+    for path in sorted(STACKS.glob("*.py")):
+        for name in discovery._unbuilt_alarm_names(ast.parse(path.read_text(encoding="utf-8")), context={}):
+            everywhere[name] = path.name
+    assert everywhere == {name: PROFILE_MODULE.name for name in registry.AUDIT_ALARMS}, "an alarm left the census by a context setting"
+
+    context = json.loads((ROOT / "cdk" / "cdk.json").read_text(encoding="utf-8"))["context"]
+    unbuilt = discovery._unbuilt_alarm_names(tree, context=context)
+    modelled = pma.extract_alarms()
+    assert set(ALARMS) - set(modelled) == unbuilt
+    assert not discovery._auto_discover_alarm_names() & unbuilt
+    composites = discovery._auto_discover_composite_alarm_names()
+    assert len(modelled) == discovery._auto_discover_alarm_count() + len(composites)
+
+
+def test_the_census_is_clean_before_activation_and_still_strict():
+    import check_alarm_census as census
+
+    model = census.modelled({"alarms": pma.extract_alarms()})
+    live = {name: region for name, region in model.items()}  # the estate as it stands: every built alarm is live
+    assert not any(census.compare(live, model, accepted={}).values())
+    # Another alarm missing from CloudWatch still reds, and so does an audit alarm that is live while unbuilt.
+    gone = sorted(registry.REPLACED)[0]
+    assert census.compare({n: r for n, r in live.items() if n != gone}, model, accepted={})["only-model"] == [gone]
+    early = registry.AUDIT_SILENT_ALARM
+    if early not in model:
+        assert census.compare({**live, early: "us-west-2"}, model, accepted={})["only-live"] == [early]
+        # And once the setting is on, a missing one reds.
+        everything = census.modelled({"alarms": ALARMS})
+        assert set(registry.AUDIT_ALARMS) <= set(census.compare(live, everything, accepted={})["only-model"])
 
 
 def test_the_kept_alarms_are_not_audited_away():

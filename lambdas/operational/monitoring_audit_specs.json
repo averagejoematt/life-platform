@@ -3,42 +3,24 @@
   "monitoring-audit-critical-failed": {
    "comparison": "GreaterThanOrEqualToThreshold",
    "datapoints_to_alarm": 1,
-   "evaluation_periods": 48,
+   "evaluation_periods": 96,
    "period": 900,
    "queries": [
     {
-     "Expression": "FILL(critical, 0) + FILL(errors, 0)",
+     "Expression": "FILL(new_critical, 0)",
      "Id": "expr_1",
      "Period": 900,
      "ReturnData": true
     },
     {
-     "Id": "critical",
+     "Id": "new_critical",
      "MetricStat": {
       "Metric": {
-       "MetricName": "CriticalFailCount",
+       "MetricName": "NewCriticalFailCount",
        "Namespace": "LifePlatform/MonitoringAudit"
       },
       "Period": 900,
       "Stat": "Maximum"
-     },
-     "ReturnData": false
-    },
-    {
-     "Id": "errors",
-     "MetricStat": {
-      "Metric": {
-       "Dimensions": [
-        {
-         "Name": "FunctionName",
-         "Value": "life-platform-qa-smoke"
-        }
-       ],
-       "MetricName": "Errors",
-       "Namespace": "AWS/Lambda"
-      },
-      "Period": 900,
-      "Stat": "Sum"
      },
      "ReturnData": false
     }
@@ -50,8 +32,8 @@
   },
   "monitoring-audit-silent": {
    "comparison": "LessThanThreshold",
-   "datapoints_to_alarm": 14,
-   "evaluation_periods": 14,
+   "datapoints_to_alarm": 25,
+   "evaluation_periods": 26,
    "period": 3600,
    "queries": [
     {

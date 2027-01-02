@@ -221,11 +221,19 @@ ALARM_WORDS: tuple[AlarmWords, ...] = (
         ),
     ),
     AlarmWords(
-        patterns=("monitoring-audit-critical-failed", "monitoring-audit-silent"),
-        family="the monitoring audit failed or did not run",
+        patterns=("monitoring-audit-critical-failed",),
+        family="the monitoring audit found a new critical failure",
         condition=(
-            "The twice-daily monitoring audit reported a failing critical check or raised an error, or no audit run "
-            "has completed for 14 hours."
+            "In the last 24 hours the twice-daily monitoring audit found a critical check that had just begun failing, "
+            "or that it could not read. It may have cleared since."
+        ),
+    ),
+    AlarmWords(
+        patterns=("monitoring-audit-silent",),
+        family="a monitoring audit run was missed",
+        condition=(
+            "Fewer than two of the twice-daily monitoring audit runs completed in the last 26 hours: one was missed, "
+            "did not finish, or could not read what it checks."
         ),
     ),
     AlarmWords(

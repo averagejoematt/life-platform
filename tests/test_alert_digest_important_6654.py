@@ -286,7 +286,7 @@ def test_the_importance_rule_reads_the_topic_name(env):
 
 
 def _us_west_2_alarm_routes() -> dict[str, str]:
-    """name → routing for every alarm the platform model declares, minus stacks deployed outside us-west-2
+    """name → routing for every alarm the stacks declare (built or behind a context setting), minus stacks deployed outside us-west-2
     (the digest function sweeps its own region; the us-east-1 web alarms have their own email topic)."""
     import platform_model_alarms as pma
 
@@ -294,7 +294,7 @@ def _us_west_2_alarm_routes() -> dict[str, str]:
     lcd = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lcd)
     other_region = {f.removesuffix(".py") for f, region in lcd.STACK_FILE_REGION.items() if region != "us-west-2"}
-    return {name: rec["routing"] for name, rec in pma.extract_alarms().items() if rec["stack"] not in other_region}
+    return {name: rec["routing"] for name, rec in pma.extract_alarms(include_unbuilt=True).items() if rec["stack"] not in other_region}
 
 
 def test_every_urgent_or_paging_alarm_has_words_or_an_owner_action():

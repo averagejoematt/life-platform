@@ -52,23 +52,29 @@ AUDIT_EVENT_MODE = "monitoring_audit"
 AUDIT_NAMESPACE = MONITORING_AUDIT_METRIC_NAMESPACE
 
 #: The audit's own two alarms (created only when the audit's resources are built).
-#: AUDIT_FAILED — a critical check failed, or the function raised. AUDIT_SILENT — the
-#: heartbeat: no COMPLETED audit run, read off HEARTBEAT_METRIC with missing data breaching.
+#: AUDIT_FAILED — a critical condition began failing since the run before, or became unreadable.
+#: AUDIT_SILENT — the heartbeat: fewer than two completed audit runs in the last 26 hours, read off
+#: HEARTBEAT_METRIC with missing data breaching.
 #: The audit shares its function with the nightly sweep and the deploy-triggered invokes, so the
 #: function's own invocation count cannot tell a missed audit from a healthy sweep. This metric
-#: is written by one line of the audit path alone, after the report is stored: a run that was
-#: never scheduled, never invoked, raised, timed out or took the wrong branch all leave it absent.
+#: is 1 only for an audit run that finished and read its conditions: a run that was never
+#: scheduled, never invoked, raised, timed out, took the wrong branch or could not read leaves none.
 AUDIT_FAILED_ALARM = "monitoring-audit-critical-failed"
 AUDIT_SILENT_ALARM = "monitoring-audit-silent"
 AUDIT_ALARMS = (AUDIT_FAILED_ALARM, AUDIT_SILENT_ALARM)
 HEARTBEAT_METRIC = "RunCompleted"
+NEW_CRITICAL_METRIC = "NewCriticalFailCount"
 AUDIT_FAILED_TARGET_HOURS = 0.25
 #: From the time a run was due to the heartbeat breaching.
 AUDIT_SILENT_TARGET_HOURS = 13
+#: Both alarms must still be red at the next daily email after the event, whatever later runs do.
+#: The longest wait is from the midday run to the email the next morning, on a 25-hour day.
+RED_UNTIL_EMAIL_HOURS = 22
 
-#: How far back each run looks. Two runs a day are 12 h apart; the extra hour is the overlap
-#: that keeps a condition which started just before a run from falling between two windows.
-LOOKBACK_HOURS = 13
+#: How far back each run looks. Two runs a day are 12 h apart, and 13 h on the night the clock goes
+#: back; the rest is the overlap that keeps a condition which started just before a run, or whose
+#: last datapoints arrived just after it, from falling between two runs.
+LOOKBACK_HOURS = 14
 
 CRITICAL = True
 ROUTINE = False

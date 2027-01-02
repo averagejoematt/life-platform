@@ -254,8 +254,8 @@ LEDGER: dict[str, dict] = {
         live_series=0,
         series_budget=8,
         note=(
-            "#6747: the consolidated monitoring audit's run summary — five dimensionless series, one EMF line per "
-            "run, two runs a day. Read by the monitoring-audit-critical-failed alarm. Not live until the "
+            "#6747: the consolidated monitoring audit's run summary — six dimensionless series, one EMF line per "
+            "run, two runs a day. Read by the two monitoring-audit-* alarms. Not live until the "
             "`monitoring_audit` context is `shadow` (nothing invokes the audit mode before then)."
         ),
     ),

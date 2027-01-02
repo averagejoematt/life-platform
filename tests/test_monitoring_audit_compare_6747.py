@@ -170,7 +170,7 @@ def test_run_due_writes_each_record_once_and_makes_up_missed_days():
     _seed(s3, _report(utc(2031, 3, 5, 1, 15), {}))
     history = [history_item(ROUTINE, utc(2031, 3, 4, 9), "OK", "ALARM"), history_item(CRITICAL, utc(2031, 3, 4, 14), "OK", "ALARM")]
     fake = FakeCloudWatch({}, lambda n, at: None, history=history)
-    now = utc(2031, 3, 5, 13, 15)  # the day 03-04 has just come due
+    now = utc(2031, 3, 5, 14, 15)  # the day 03-04 has just come due
     wrote = compare.run_due(cloudwatch=fake, s3=s3, bucket="b", now=now, emit=lambda line: None)
     assert wrote["days"] == [(DAY - timedelta(days=back)).isoformat() for back in range(compare.CATCH_UP_DAYS - 1, -1, -1)]
     record = json.loads(s3.objects[f"{compare.DAILY_PREFIX}2031-03-04.json"])
@@ -188,8 +188,8 @@ def test_run_due_writes_each_record_once_and_makes_up_missed_days():
 def test_days_before_the_first_run_are_not_compared():
     s3 = FakeS3()
     fake = FakeCloudWatch({}, lambda n, at: None)
-    nothing = compare.run_due(cloudwatch=fake, s3=s3, bucket="b", now=utc(2031, 3, 5, 13, 15), emit=lambda line: None)
+    nothing = compare.run_due(cloudwatch=fake, s3=s3, bucket="b", now=utc(2031, 3, 5, 14, 15), emit=lambda line: None)
     assert nothing == {"days": [], "weeks": []}
     _seed(s3, _report(utc(2031, 3, 4, 13, 15), {}))
-    wrote = compare.run_due(cloudwatch=fake, s3=s3, bucket="b", now=utc(2031, 3, 5, 13, 15), emit=lambda line: None)
+    wrote = compare.run_due(cloudwatch=fake, s3=s3, bucket="b", now=utc(2031, 3, 5, 14, 15), emit=lambda line: None)
     assert wrote == {"days": ["2031-03-04"], "weeks": []}

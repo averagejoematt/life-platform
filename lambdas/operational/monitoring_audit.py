@@ -11,23 +11,56 @@ HOW A CONDITION IS EVALUATED
   monitoring_audit_specs.json carries, per alarm, the GetMetricData queries that return the
   alarm's series and its M-of-N threshold rule. It is generated from the synthesized CDK
   templates (deploy/check_monitoring_profile.py), never hand-edited, so the audit evaluates the
-  definition the stack declares. A run fetches each series over the look-back window plus the
-  rule's own evaluation span, then applies the rule to every window of N consecutive periods
-  that ended inside the look-back. A condition that held in ANY of those windows is a finding,
-  so one that began and cleared between two runs is still reported.
+  definition the stack declares. CloudWatch evaluates an alarm on a window that slides forward
+  every minute. A run therefore applies the rule to windows that end at every STEP of the
+  look-back, not to one window or to one fixed phase of the period:
 
-  This is a re-implementation of the alarm rule, not the alarm. Known differences: periods are
-  anchored to the run time (GetMetricData lays its periods from StartTime; CloudWatch anchors
-  each alarm on its own clock), with missing data treated as `missing`/`ignore` the rule is
-  applied to the datapoints that exist, and a sparse series is not evaluated over CloudWatch's
-  wider evaluation range, so an absence can be reported here before its alarm turns. The daily
-  comparison (monitoring_audit_compare.py) is what measures the agreement.
+    Sum, SampleCount, Minimum, Maximum   the series is read at a fine base period and re-aggregated
+                                         into the alarm's own period ending at each step. Step:
+                                         60 s for periods up to an hour, 300 s above it.
+    a percentile or a metric expression  cannot be re-aggregated. The query is repeated with its
+                                         time range shifted by one step at a time. Step: 60 s for
+                                         periods up to an hour, 1800 s above it.
+
+  A condition that held at any of those steps is a finding, so one that began and cleared between
+  two runs is still reported.
+
+THE BLIND SPOT, STATED
+  A condition can be missed only if it held for less than its step (`blind_spot_seconds`; the
+  report lists by name every condition whose figure is above 300 s). Three rules go with it:
+    absence   a rule that treats missing data as breaching must hold for ABSENCE_GRACE_SECONDS
+              before it is a finding. A daily job that runs a few minutes later than yesterday
+              leaves a gap of those minutes in a sliding 24-hour window; that is not a missed job.
+    reach     when the current window lacks datapoints, CloudWatch can evaluate the most recent real
+              ones from up to REACH_BACK_PERIODS before it, so an alarm can hold, or even fire, on
+              an older datapoint (read off live alarm histories; it does not do so every time). The
+              same is done here, so such a red is reported, but a window that holds only by reach
+              back is never the START of a failure: it says nothing that was not already reported.
+              Absence rules do not reach back: the audit reports those earlier than the alarm.
+    delivery  some AWS metrics arrive long after their own timestamp (S3 storage metrics 18 to 20
+              hours). By then the current window can be empty; the look-back and the reach back
+              together still find a daily datapoint that arrives up to 40 hours late.
+
+  This is a re-implementation of the alarm rule, not the alarm. The daily comparison
+  (monitoring_audit_compare.py) is what measures the agreement.
 
 NO DATA IS NOT A PASS
   `pass` means datapoints were read and the rule did not hold. A condition with no datapoint in
   the whole span is `fail` when its rule treats missing data as breaching, and otherwise
   `no_data`: named in the verdict, never counted as a pass. A series the metric store did not
   answer for, or answered only in part, is `error`.
+
+COMPLETE, OR NOT
+  `RunCompleted` is 1 only for a run that read what it was there to read: every critical condition
+  readable, at most MAX_UNREADABLE_ROUTINE routine ones not, and no check left with nothing
+  readable. Otherwise it is 0, which the heartbeat counts as no run, and the report says why.
+
+NEW, OR STANDING
+  `NewCriticalFailCount` counts the critical conditions that began failing (or became unreadable)
+  since the previous stored report; it is what the audit-failed alarm reads, so a red that stands for
+  weeks cannot hold that alarm and hide the next one. Standing ones stay in every report. The
+  first run ever has nothing to compare with: it is the baseline, and counts none as new. If
+  earlier reports exist but the newest cannot be read, every failing critical counts as new.
 
 PAUSED IS NOT FAILED
   A condition whose feature is intentionally off reports `paused`, whatever its data says: a
@@ -47,7 +80,7 @@ SYNTHETIC RUNS
                                                        [] is no data, null one missing period,
                                                        "unreadable" a failed read
         "paused_sources": ["whoop"],                   these sources count as paused, for this run
-        "emit_verdict": false}}                        true also writes the critical-failure count,
+        "emit_verdict": false}}                        true also writes the new-critical count,
                                                        the one way to drive the audit-failed alarm
 
   The report and every log line are tagged SYNTHETIC, it is stored under
@@ -58,11 +91,12 @@ SYNTHETIC RUNS
 
 from __future__ import annotations
 
+import bisect
 import json
-import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from common import metric_namespaces
 
@@ -84,6 +118,23 @@ STATUSES = (PASS, FAIL, PAUSED, ERROR, NO_DATA)
 MAX_QUERIES_PER_CALL = 400
 #: Run times are floored to this so period buckets line up from one run to the next.
 ALIGN_SECONDS = 300
+
+#: Statistics whose value over a period is computable from finer periods, and how.
+_ROLL_UP = {"Sum": sum, "SampleCount": sum, "Minimum": min, "Maximum": max}
+#: CloudWatch evaluates alarms, and stores standard metrics, at one-minute grain.
+MINUTE = 60
+HOUR = 3600
+BASE_SECONDS_LONG = 300
+SHIFT_SECONDS_LONG = 1800
+#: How long an absence must hold before it is a finding (see THE BLIND SPOT).
+ABSENCE_GRACE_SECONDS = 1800
+#: Periods before the window that are consulted when it lacks datapoints.
+REACH_BACK_PERIODS = 2
+#: Above this, a condition's blind spot is listed by name in the report.
+LISTED_BLIND_SPOT_SECONDS = 300
+#: Routine conditions a run may fail to read and still count as completed: a stray series, about
+#: 2% of them. A failed call that takes out a group of conditions is over it.
+MAX_UNREADABLE_ROUTINE = 2
 
 _BREACH = {
     "GreaterThanOrEqualToThreshold": lambda v, t: v >= t,
@@ -112,17 +163,41 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _parse(stamp: str) -> datetime:
+    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
 # ── the rule ───────────────────────────────────────────────────────────────────
 
 
-def slides_of(condition: dict, lookback_hours: float = registry.LOOKBACK_HOURS) -> int:
-    """How many evaluation windows end inside the look-back (at least the current one)."""
-    return max(1, math.ceil(lookback_hours * 3600 / condition["period"]))
+class Grid(NamedTuple):
+    """How a condition's series is read and how far apart its window ends are (seconds)."""
+
+    rolled: bool  # True: read at `step` and re-aggregated; False: each value covers a whole period
+    step: int
 
 
-def buckets_of(condition: dict, lookback_hours: float = registry.LOOKBACK_HOURS) -> int:
-    """Periods to fetch: the rule's N, plus one more for each earlier window in the look-back."""
-    return condition["evaluation_periods"] + slides_of(condition, lookback_hours) - 1
+def _returned(condition: dict) -> dict:
+    return next(q for q in condition["queries"] if q["Id"] == condition["return_id"])
+
+
+def grid_of(condition: dict, floor: int = MINUTE) -> Grid:
+    """`floor` is the finest grain the metric store still holds (one minute for 15 days, then 300 s)."""
+    period, query = condition["period"], _returned(condition)
+    if "MetricStat" in query and query["MetricStat"]["Stat"] in _ROLL_UP:
+        return Grid(True, max(MINUTE if period <= HOUR else BASE_SECONDS_LONG, floor))
+    return Grid(False, max(MINUTE if period <= HOUR else SHIFT_SECONDS_LONG, floor))
+
+
+def blind_spot_seconds(condition: dict) -> int:
+    """The longest a condition can hold and still be missed by a run whose look-back covers it."""
+    step = grid_of(condition).step
+    return max(step, ABSENCE_GRACE_SECONDS) if condition["treat_missing"] == "breaching" else step
+
+
+def periods_of(condition: dict) -> int:
+    """Periods each window reads: the rule's N, plus the reach-back where it applies."""
+    return condition["evaluation_periods"] + (0 if condition["treat_missing"] == "breaching" else REACH_BACK_PERIODS)
 
 
 def window_state(window: list, condition: dict) -> str:
@@ -139,35 +214,61 @@ def window_state(window: list, condition: dict) -> str:
     return "alarm" if breaching >= condition["datapoints_to_alarm"] else "ok"
 
 
-def bucket_values(points: dict, condition: dict, end: datetime, count: int) -> list:
-    """`points` (epoch seconds -> value) laid into `count` period buckets ending at `end`,
-    oldest first. A datapoint belongs to the bucket its timestamp falls in."""
-    period = condition["period"]
-    start = int(end.timestamp()) - count * period
-    out: list = [None] * count
-    for stamp, value in points.items():
-        index = (int(stamp) - start) // period
-        if 0 <= index < count:
-            out[index] = value
+def state_of(values: list, condition: dict) -> str:
+    """The rule over one window's periods, oldest first, with any reach-back periods in front. When
+    the window itself lacks datapoints, its newest N real ones may come from the reach-back."""
+    n = condition["evaluation_periods"]
+    state = window_state(values[-n:], condition)
+    if state == "alarm" or len(values) == n or None not in values[-n:]:
+        return state
+    real = [value for value in values if value is not None][-n:]
+    return "alarm" if len(real) == n and window_state(real, condition) == "alarm" else state
+
+
+def _rolled(points: dict, condition: dict, ends: set[int]) -> dict[int, float]:
+    """Base-period `points` re-aggregated into the period that ends at each of `ends`."""
+    stamps = sorted(points)
+    values = [points[stamp] for stamp in stamps]
+    roll_up = _ROLL_UP[_returned(condition)["MetricStat"]["Stat"]]
+    out = {}
+    for end in ends:
+        low, high = bisect.bisect_left(stamps, end - condition["period"]), bisect.bisect_left(stamps, end)
+        if low < high:
+            out[end] = roll_up(values[low:high])
     return out
 
 
-def evaluate(condition: dict, points: dict, end: datetime, lookback_hours: float = registry.LOOKBACK_HOURS) -> dict:
-    """The condition over the look-back ending at `end`: whether it holds now, whether it held
-    in any window that ended inside the look-back, when the earliest such window ended, and how
-    many datapoints the whole span held."""
-    n = condition["evaluation_periods"]
-    slides = slides_of(condition, lookback_hours)
-    values = bucket_values(points, condition, end, n + slides - 1)
-    states = []  # newest window first
-    for back in range(slides):
-        stop = len(values) - back
-        states.append(window_state(values[stop - n : stop], condition))
-    breached = [back for back, state in enumerate(states) if state == "alarm"]
-    observed = sum(1 for value in values if value is not None)
-    out = {"breaching_now": states[0] == "alarm", "breached": bool(breached), "datapoints": observed}
-    if breached:
-        out["first_breach_at"] = _iso(end - timedelta(seconds=max(breached) * condition["period"]))
+def evaluate(
+    condition: dict, points: dict, end: datetime, lookback_hours: float = registry.LOOKBACK_HOURS, grid: Grid | None = None
+) -> dict:
+    """The condition over every window that ends in the look-back: whether it holds now, whether it
+    held at all, when the earliest and the newest such stretch began, and how many datapoints were
+    read. `points` is {start of the period each value covers: value}."""
+    grid = grid or grid_of(condition)
+    period, last = condition["period"], int(end.timestamp())
+    steps = int(lookback_hours * HOUR) // grid.step
+    ends = [last - back * grid.step for back in range(steps, -1, -1)]  # oldest first
+    reach = [back * period for back in range(periods_of(condition) - 1, -1, -1)]
+    by_end = _rolled(points, condition, {e - r for e in ends for r in reach}) if grid.rolled else {s + period: v for s, v in points.items()}
+    windows = [[by_end.get(e - r) for r in reach] for e in ends]
+    held = [state_of(window, condition) == "alarm" for window in windows]
+    own = [window_state(window[-condition["evaluation_periods"] :], condition) == "alarm" for window in windows]  # no reach back
+
+    need = ABSENCE_GRACE_SECONDS if condition["treat_missing"] == "breaching" else 0
+    stretches: list[tuple[int, int]] = []  # index of the first and the last step of each
+    for index, holds in enumerate(held):
+        if holds and index and held[index - 1]:
+            stretches[-1] = (stretches[-1][0], index)
+        elif holds:
+            stretches.append((index, index))
+    stretches = [(a, b) for a, b in stretches if (b - a + 1) * grid.step >= need]
+    out = {"breaching_now": bool(stretches) and stretches[-1][1] == steps, "breached": bool(stretches), "datapoints": len(points)}
+    if stretches:
+        out["first_breach_at"] = _iso(datetime.fromtimestamp(ends[stretches[0][0]], tz=timezone.utc))
+        # The newest stretch that began on datapoints of its own window. None: it began earlier than was read.
+        began = next((a for a, _ in reversed(stretches) if own[a]), 0)
+        out["onset_at"] = _iso(datetime.fromtimestamp(ends[began], tz=timezone.utc))
+        out["onset_before_window"] = began == 0
     return out
 
 
@@ -210,28 +311,48 @@ def _qualified(alarm_index: int, condition: dict) -> tuple[list[dict], str]:
     return out, prefix + condition["return_id"]
 
 
-def plan(conditions: dict[str, dict], end: datetime, lookback_hours: float = registry.LOOKBACK_HOURS) -> list[dict]:
-    """The GetMetricData calls for one run: alarms grouped by period (one time range per call)
-    and chunked under the per-call query limit. Each call carries its alarms' returned ids."""
-    by_period: dict[int, list[str]] = {}
+def _shifted(condition: dict, grid: Grid, lookback_hours: float) -> list[int]:
+    """The shifts, in seconds before the run, at which a query that cannot be re-aggregated is read.
+    Each read returns every window of its own phase, so one period's worth of shifts is enough."""
+    return list(range(0, min(condition["period"], int(lookback_hours * HOUR) + grid.step), grid.step))
+
+
+def plan(conditions: dict[str, dict], end: datetime, lookback_hours: float = registry.LOOKBACK_HOURS, floor: int = MINUTE) -> list[dict]:
+    """The GetMetricData calls for one run. Conditions that share a time range share calls, chunked
+    under the per-call query limit; each call maps the ids it returns to their alarms."""
+    span = int(lookback_hours * HOUR)
+    ranges: dict[tuple[int, int], list[tuple[str, dict]]] = {}
     for name in sorted(conditions):
-        by_period.setdefault(conditions[name]["period"], []).append(name)
+        condition = conditions[name]
+        grid = grid_of(condition, floor)
+        period, periods = condition["period"], periods_of(condition)
+        if grid.rolled:
+            fine = [dict(q, MetricStat=dict(q["MetricStat"], Period=grid.step)) for q in condition["queries"]]
+            ranges.setdefault((span + periods * period, 0), []).append((name, dict(condition, queries=fine)))
+            continue
+        for shift in _shifted(condition, grid, lookback_hours):
+            slides = (span - shift) // period + 1
+            ranges.setdefault(((slides + periods - 1) * period + shift, shift), []).append((name, condition))
     calls: list[dict] = []
     index = 0
-    for period in sorted(by_period):
-        names = by_period[period]
-        span = max(buckets_of(conditions[n], lookback_hours) for n in names) * period
-        call: dict = {"start": end - timedelta(seconds=span), "end": end, "queries": [], "returns": {}}
-        for name in names:
-            queries, returned = _qualified(index, conditions[name])
+    for (start, stop), members in sorted(ranges.items()):
+        new = {"start": end - timedelta(seconds=start), "end": end - timedelta(seconds=stop)}
+        call: dict = {**new, "queries": [], "returns": {}}
+        for name, condition in members:
+            queries, returned = _qualified(index, condition)
             index += 1
             if call["queries"] and len(call["queries"]) + len(queries) > MAX_QUERIES_PER_CALL:
                 calls.append(call)
-                call = {"start": call["start"], "end": end, "queries": [], "returns": {}}
+                call = {**new, "queries": [], "returns": {}}
             call["queries"] += queries
             call["returns"][returned] = name
         calls.append(call)
     return calls
+
+
+def reads_of(calls: list[dict]) -> dict[str, int]:
+    """What a run asks of the metric store. GetMetricData is charged per metric requested."""
+    return {"calls": len(calls), "metrics_requested": sum(1 for call in calls for q in call["queries"] if "MetricStat" in q)}
 
 
 def fetch(cloudwatch, calls: list[dict]) -> tuple[dict[str, dict], dict[str, str]]:
@@ -279,12 +400,20 @@ def fetch(cloudwatch, calls: list[dict]) -> tuple[dict[str, dict], dict[str, str
 # ── the report ─────────────────────────────────────────────────────────────────
 
 
-def row_of(name: str, condition: dict, points: dict | None, error: str | None, end: datetime, source_paused=_source_paused) -> dict:
+def row_of(
+    name: str,
+    condition: dict,
+    points: dict | None,
+    error: str | None,
+    end: datetime,
+    source_paused=_source_paused,
+    grid: Grid | None = None,
+) -> dict:
     """One alarm's result. Paused outranks everything; an unreadable series is an error, and a
     condition that does not hold over no datapoints at all is `no_data`, not a pass."""
     row: dict = {"critical": registry.is_critical(name)}
     reason = paused_reason(condition, source_paused)
-    evaluation = evaluate(condition, points, end) if points is not None and not error else None
+    evaluation = evaluate(condition, points, end, grid=grid) if points is not None and not error else None
     if evaluation:
         row.update(evaluation)
     if reason:
@@ -312,6 +441,53 @@ def check_status(rows: dict[str, dict]) -> str:
     if statuses == {PAUSED}:
         return PAUSED
     return PASS if PASS in statuses else NO_DATA
+
+
+def incomplete_because(rows: dict[str, dict]) -> list[str]:
+    """Why this run may not count as a completed audit; empty when it may."""
+    errored = sorted(name for name, row in rows.items() if row["status"] == ERROR)
+    critical = [name for name in errored if rows[name]["critical"]]
+    routine = [name for name in errored if not rows[name]["critical"]]
+    reasons = []
+    if critical:
+        reasons.append(f"critical conditions not readable: {', '.join(critical)}")
+    if len(routine) > MAX_UNREADABLE_ROUTINE:
+        reasons.append(f"{len(routine)} routine conditions not readable (at most {MAX_UNREADABLE_ROUTINE})")
+    for check_id in registry.CHECKS:
+        own = [rows[name]["status"] for name in registry.alarms_of(check_id) if name in rows]
+        if own and set(own) == {ERROR}:
+            reasons.append(f"no condition of {check_id} was readable")
+    return reasons
+
+
+def _is_new(row: dict, before: dict | None, condition: dict | None) -> bool:
+    """Whether a failing or unreadable critical row is a NEW failure against its row in the previous
+    report: it did not fail there, or it has cleared and begun again since."""
+    if before is None or before["status"] not in (FAIL, ERROR):
+        return True
+    if row["status"] == ERROR:
+        return False
+    if before["status"] == ERROR:
+        return True
+    if row["onset_before_window"]:
+        return not before["breaching_now"]
+    # Steps of 300 s and under fall on the same instants in every run; longer ones may shift by one.
+    step = grid_of(condition).step if condition else 0
+    slack = timedelta(seconds=step if step > ALIGN_SECONDS else 0)
+    return _parse(row["onset_at"]) > _parse(before["onset_at"]) + slack
+
+
+def compare_with_previous(report: dict, previous: dict | None, had_earlier: bool, conditions: dict[str, dict]) -> dict:
+    """Split the report's critical failures into new and standing (see NEW, OR STANDING)."""
+    critical = report["verdict"]["critical_failing"]
+    baseline = previous is None and not had_earlier
+    rows = {name: row for check in report["checks"].values() for name, row in check["alarms"].items()}
+    prior = {name: row for check in (previous or {"checks": {}})["checks"].values() for name, row in check["alarms"].items()}
+    new = [] if baseline else [name for name in critical if _is_new(rows[name], prior.get(name), conditions.get(name))]
+    report["compared_with"] = previous["run_at"] if previous else ("baseline" if baseline else UNREADABLE)
+    report["verdict"]["new_critical"] = new
+    report["verdict"]["standing_critical"] = [name for name in critical if name not in new]
+    return report
 
 
 def build_report(end: datetime, rows: dict[str, dict], synthetic: dict | None = None) -> dict:
@@ -342,6 +518,9 @@ def build_report(end: datetime, rows: dict[str, dict], synthetic: dict | None = 
             "paused": sorted(n for n, r in rows.items() if r["status"] == PAUSED),
             "no_data": sorted(n for n, r in rows.items() if r["status"] == NO_DATA),
             "critical_failing": critical,
+            "new_critical": critical,
+            "standing_critical": [],
+            "incomplete_because": incomplete_because(rows),
         },
         "checks": checks,
     }
@@ -355,11 +534,19 @@ def audit(cloudwatch, now: datetime, conditions: dict[str, dict] | None = None, 
     conditions = load_conditions() if conditions is None else conditions
     end = aligned(now)
     missing = sorted(set(registry.REPLACED) - set(conditions))
-    series, errors = fetch(cloudwatch, plan(conditions, end))
+    calls = plan(conditions, end)
+    series, errors = fetch(cloudwatch, calls)
     rows = {name: row_of(name, conditions[name], series.get(name), errors.get(name), end, source_paused) for name in sorted(conditions)}
     for name in missing:
         rows[name] = {"critical": registry.is_critical(name), "status": ERROR, "reason": "no generated condition for this alarm"}
-    return build_report(end, rows)
+    report = build_report(end, rows)
+    spots = {name: blind_spot_seconds(condition) for name, condition in sorted(conditions.items())}
+    report["reads"] = reads_of(calls)
+    report["blind_spot_seconds"] = {
+        "listed_above": LISTED_BLIND_SPOT_SECONDS,
+        "longer": {name: spot for name, spot in spots.items() if spot > LISTED_BLIND_SPOT_SECONDS},
+    }
+    return report
 
 
 def _synthetic_request(event: dict, conditions: dict[str, dict]) -> dict:
@@ -407,25 +594,27 @@ def audit_synthetic(event: dict, now: datetime, conditions: dict[str, dict] | No
             for back, value in enumerate(reversed(values), start=1):
                 if value is not None:
                     points[int(end.timestamp()) - back * condition["period"]] = float(value)
-        rows[name] = row_of(name, condition, points, error, end, lambda source: source in paused)
+        rows[name] = row_of(name, condition, points, error, end, lambda source: source in paused, Grid(False, condition["period"]))
     return build_report(end, rows, synthetic=request)
 
 
 def emf_line(report: dict) -> str:
-    """The run's EMF summary: CriticalFailCount is what the audit-failed alarm reads, and the
-    heartbeat metric what the heartbeat reads. A synthetic run's line (written only when it asks
-    for one) carries the critical count alone: a fixture run must never look like a completed audit."""
+    """The run's EMF summary: NewCriticalFailCount is what the audit-failed alarm reads, and the
+    heartbeat metric (1 only for a complete run) what the heartbeat reads. A synthetic run's line
+    (written only when it asks for one) carries the new-critical count alone: a fixture run must
+    never look like a completed audit."""
     verdict = report["verdict"]
     metrics = {
-        registry.HEARTBEAT_METRIC: 1,
+        registry.HEARTBEAT_METRIC: 0 if verdict["incomplete_because"] else 1,
         "FailCount": len(verdict["failing"]),
         "CriticalFailCount": len(verdict["critical_failing"]),
+        registry.NEW_CRITICAL_METRIC: len(verdict["new_critical"]),
         "PausedCount": len(verdict["paused"]),
         "ErrorCount": len(verdict["errored"]),
     }
     if report.get("synthetic"):
-        metrics = {"CriticalFailCount": metrics["CriticalFailCount"]}
-    stamp = datetime.strptime(report["run_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        metrics = {registry.NEW_CRITICAL_METRIC: metrics[registry.NEW_CRITICAL_METRIC]}
+    stamp = _parse(report["run_at"])
     return json.dumps(
         {
             "_aws": {
@@ -457,9 +646,14 @@ def log_lines(report: dict) -> list[str]:
     verdict = report["verdict"]
     if verdict["no_data"]:
         lines.append(f"{lead} NO_DATA {len(verdict['no_data'])}: {', '.join(verdict['no_data'])}")
+    for label, names in (("NEW_CRITICAL", verdict["new_critical"]), ("STANDING_CRITICAL", verdict["standing_critical"])):
+        if names:
+            lines.append(f"{lead} {label} {len(names)}: {', '.join(names)}")
+    lines += [f"{lead} INCOMPLETE {reason}" for reason in verdict["incomplete_because"]]
     lines.append(
         f"{lead} VERDICT report-only run_at={report['run_at']} failing={len(verdict['failing'])} "
-        f"critical_failing={len(verdict['critical_failing'])} paused={len(verdict['paused'])} "
+        f"critical_failing={len(verdict['critical_failing'])} new_critical={len(verdict['new_critical'])} "
+        f"complete={not verdict['incomplete_because']} paused={len(verdict['paused'])} "
         f"errored={len(verdict['errored'])} no_data={len(verdict['no_data'])}"
     )
     return lines
@@ -473,13 +667,31 @@ def run_key(report: dict) -> str:
     return f"{RUNS_PREFIX}{when}.json"
 
 
+def previous_report(s3, bucket: str, key: str) -> tuple[dict | None, bool]:
+    """(the newest stored run report before `key`, whether any earlier one exists). A newest report
+    that cannot be read is (None, True): never mistaken for a first run."""
+    from operational.monitoring_audit_compare import _get_json, _list_keys
+
+    try:
+        earlier = [stored for stored in _list_keys(s3, bucket, RUNS_PREFIX) if stored < key]
+        if not earlier:
+            return None, False
+        previous = _get_json(s3, bucket, earlier[-1])
+        return (previous, True) if previous.get("schema") == REPORT_SCHEMA else (None, True)
+    except Exception:  # noqa: BLE001 — unreadable history makes every critical failure count as new
+        return None, True
+
+
 def run(event, *, cloudwatch, s3, bucket: str, now: datetime, dry_run: bool = False, emit=print) -> dict:
-    """The audit-mode handler body: audit, log, store, then the comparisons that have come due.
+    """The audit-mode handler body: audit, split new from standing, log, store, then the comparisons that have come due.
     A dry run stores nothing and emits no metric line. The comparison is fault-isolated: it can
     cost its own output, never the audit report. A synthetic event is audited from its fixtures:
     its report is stored apart, nothing is compared, and a metric line is written only on request."""
     synthetic = isinstance(event, dict) and "synthetic" in event
     report = audit_synthetic(event, now) if synthetic else audit(cloudwatch, now)
+    if not synthetic:
+        previous, had_earlier = previous_report(s3, bucket, run_key(report))
+        compare_with_previous(report, previous, had_earlier, load_conditions())
     for line in log_lines(report):
         emit(line)
     key = run_key(report)

@@ -6023,16 +6023,19 @@ GUARD_PROOFS["guard::lambdas/operational/monitoring_audit.py"] = {
     "gate_name": "lambdas/operational/monitoring_audit.py",
     "command": (
         "python3 -m pytest tests/test_monitoring_audit_6747.py tests/test_monitoring_audit_heartbeat_6747.py "
-        "tests/test_monitoring_audit_compare_6747.py -q -p no:cacheprovider   # baseline 61 passed"
+        "tests/test_monitoring_audit_compare_6747.py tests/test_monitoring_audit_windows_6747.py -q -p no:cacheprovider   # baseline 87 passed"
     ),
     "mutation": (
         "M1 a condition with no datapoint reads `pass`; M2 a PartialData series accepted; M3 `paused` no longer outranks a breaching "
         "series; M4 a synthetic request naming an unaudited condition accepted; M5 a synthetic run writes the heartbeat metric; M6 the "
-        "heartbeat metric printed before the audit does its work."
+        "heartbeat metric printed before the audit does its work; M7 only the window ending at the run is evaluated; M8 percentiles and "
+        "expressions read at one phase; M9 no reach back; M11 RunCompleted is 1 whatever was unreadable; M12 a standing critical "
+        "failure counts as new; M13 an unreadable earlier report is taken for a first run."
     ),
     "observed": (
-        "2027-01-01. M1, M2, M4 1 failed each; M3, M5 2 failed each (M5 includes test_a_synthetic_run_cannot_stand_in_for_a_missed_one); "
-        "M6 3 failed (includes test_an_audit_that_raises_before_it_emits_breaches_both_alarms). RESTORED 61 passed."
+        "2027-01-01. M1, M2, M4, M13 1 failed each; M3, M5, M12 2 each; M6, M9, M11 3 each; M8 5; M7 18. M9 includes "
+        "test_the_audit_agrees_with_a_brute_force_rolling_evaluation, M12 test_a_standing_critical_does_not_hold_the_alarm_or_hide_a_new_one. "
+        "RESTORED 87 passed."
     ),
     "scope": (
         "The rule, pause, no-data and report code over fake AWS clients, and a model of CloudWatch's alarm arithmetic replayed over the "
@@ -6042,12 +6045,13 @@ GUARD_PROOFS["guard::lambdas/operational/monitoring_audit.py"] = {
 }
 GUARD_PROOFS["guard::lambdas/operational/monitoring_audit_registry.py"] = {
     "gate_name": "lambdas/operational/monitoring_audit_registry.py",
-    "command": "python3 -m pytest tests/test_monitoring_audit_registry_6747.py -q -p no:cacheprovider   # baseline 21 passed",
+    "command": "python3 -m pytest tests/test_monitoring_audit_registry_6747.py -q -p no:cacheprovider   # baseline 24 passed",
     "mutation": (
         "M1 validate_profile() accepts an unknown profile; M2 omitted_alarms() omits under `full`; M3 one urgent-routed alarm marked "
-        "ROUTINE; M4 one REPLACED row deleted."
+        "ROUTINE; M4 one REPLACED row deleted; M5 deploy/alarm_discovery.py keeps an unbuilt alarm in the inventory; M6 it leaves one out "
+        "although its context setting is on."
     ),
-    "observed": "2027-01-01. M1-M4 1 failed each, each in the test named for that rule. RESTORED 21 passed.",
+    "observed": "2027-01-01. M1-M6 1 failed each, each in the test named for that rule. RESTORED, all passed.",
     "scope": "The registry against the alarms the stacks declare (AST), the model's routing and the generated conditions file; not the live alarms.",
     "proved_on": "2027-01-01",
 }

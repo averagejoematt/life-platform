@@ -27,6 +27,6 @@ guard test pins their literals to this constant by AST instead.
 SITE_API_METRIC_NAMESPACE: str = "LifePlatform/SiteAPI"
 
 # The consolidated monitoring audit's run summary (#6747): RunCompleted, FailCount,
-# CriticalFailCount, PausedCount, ErrorCount — one EMF line per audit run. Consumed by the
-# `monitoring-audit-critical-failed` alarm in cdk/stacks/monitoring_profile.py.
+# CriticalFailCount, NewCriticalFailCount, PausedCount, ErrorCount — one EMF line per audit run.
+# Consumed by the two monitoring-audit-* alarms in cdk/stacks/monitoring_profile.py.
 MONITORING_AUDIT_METRIC_NAMESPACE: str = "LifePlatform/MonitoringAudit"

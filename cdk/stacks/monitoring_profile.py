@@ -42,6 +42,16 @@ from operational import monitoring_audit_registry as registry  # noqa: E402
 REPORT_PREFIX = "monitoring-audit/"
 
 
+#: The alarms of this module that exist only under a context setting, and the setting: the same
+#: `built_when` a schedule row carries. The alarm plane of the platform model and the alarm counts
+#: read this literal (deploy/alarm_discovery.py), and leave a named alarm out until `cdk/cdk.json`
+#: carries the setting, so the live census neither expects it before then nor misses it after.
+ALARMS_BUILT_WHEN = {
+    "monitoring-audit-critical-failed": {"monitoring_audit": "shadow"},
+    "monitoring-audit-silent": {"monitoring_audit": "shadow"},
+}
+
+
 def audit_mode_of(scope) -> str:
     return registry.validate_audit_mode(scope.node.try_get_context(registry.AUDIT_CONTEXT_KEY))
 
@@ -107,29 +117,31 @@ def add_monitoring_audit(scope, fn, digest_topic, urgent_topic) -> bool:
         description="the consolidated monitoring audit, report-only, night run (#6747)",
     )
 
-    # ── The audit failed a critical check, or the function raised ──
-    # Errors is the function's NATIVE metric, so a run that raises before it can emit anything
-    # still counts. It is the whole function's count, so a raising nightly sweep turns this red
-    # too; that can only add a notice, never hide one. 1 of 48 fifteen-minute periods: red within a period of the run, and held
-    # red until twelve hours pass without a failing run.
-    critical = cloudwatch.Metric(
-        namespace="LifePlatform/MonitoringAudit", metric_name="CriticalFailCount", period=Duration.seconds(900), statistic="Maximum"
+    # Both alarms feed one daily email (8 AM platform time) that lists the alarms red at that moment,
+    # so each is shaped to still be red then, whatever a later run did (RED_UNTIL_EMAIL_HOURS).
+
+    # ── A critical condition began failing ──
+    # NewCriticalFailCount, not the count of everything failing: a red that stands for weeks would
+    # hold this alarm and hide the next one. Standing ones are in each run report. 1 of 96 fifteen-
+    # minute periods: red within a period of the run and for 24 hours after it. The function's native
+    # Errors are not read here: the nightly sweep shares the function, and an audit that raises
+    # leaves no RunCompleted, which the heartbeat below reports.
+    new_critical = cloudwatch.Metric(
+        namespace="LifePlatform/MonitoringAudit", metric_name="NewCriticalFailCount", period=Duration.seconds(900), statistic="Maximum"
     )
     failed = cloudwatch.Alarm(
         scope,
         "MonitoringAuditCriticalFailed",
         alarm_name="monitoring-audit-critical-failed",
         alarm_description=(
-            "#6747: the consolidated monitoring audit reported a failing CRITICAL check, or life-platform-qa-smoke raised. "
-            "Read the run report under s3://<bucket>/monitoring-audit/runs/ (newest key) or the [AUDIT] lines in "
-            "/aws/lambda/life-platform-qa-smoke: each failing row names the alarm whose condition it evaluates."
+            "#6747: a CRITICAL condition began failing, or could not be read, since the audit run before. It may have cleared since. "
+            "Read the NEW_CRITICAL line of the [AUDIT] lines in /aws/lambda/life-platform-qa-smoke, or the run report under "
+            "s3://<bucket>/monitoring-audit/runs/: each row names the alarm whose condition it evaluates."
         ),
         metric=cloudwatch.MathExpression(
-            expression="FILL(critical, 0) + FILL(errors, 0)",
-            using_metrics={"critical": critical, "errors": fn.metric_errors(period=Duration.seconds(900), statistic="Sum")},
-            period=Duration.seconds(900),
+            expression="FILL(new_critical, 0)", using_metrics={"new_critical": new_critical}, period=Duration.seconds(900)
         ),
-        evaluation_periods=48,
+        evaluation_periods=96,
         datapoints_to_alarm=1,
         threshold=1,
         comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -139,15 +151,16 @@ def add_monitoring_audit(scope, fn, digest_topic, urgent_topic) -> bool:
     failed.add_ok_action(cw_actions.SnsAction(digest_topic))
     failed.add_alarm_action(cw_actions.SnsAction(urgent_topic))
 
-    # ── The heartbeat: no COMPLETED audit run ──
+    # ── The heartbeat: fewer than two COMPLETED audit runs in 26 hours ──
     # Not the function's invocation count: the nightly sweep and every deploy-triggered invoke run
-    # the same function, and one of them between two audit slots would read as an audit that ran.
-    # RunCompleted is written by the audit path alone, after its report is stored, so a run that was
-    # never scheduled, never invoked, raised, timed out or took the wrong branch leaves it absent;
-    # absence is the signal (FILL 0, and missing data breaching for a metric that never existed).
-    # FILL matters: with a bare sparse series CloudWatch reaches back past the 14 periods for a real
-    # datapoint, which holds the alarm OK longer. 14 hours without a completed run is about 2 hours
-    # after the missed slot, and clears the 13-hour gap of the night the clock goes back.
+    # the same function, and one of them would read as an audit that ran. RunCompleted is 1 only on
+    # the audit path, after its report is stored and only if its conditions could be read.
+    # 26 hours always hold two runs (the second-to-last is at most 25 hours old, on the day the clock
+    # goes back), so 25 of 26 hours without one means a slot was missed. Judging both slots is what
+    # keeps it visible: the run after a missed one does not clear it before the next daily email.
+    # It turns red about 2 hours after the missed slot. FILL matters: with a bare sparse series
+    # CloudWatch reaches back past the 26 periods for a real datapoint and would stay OK longer.
+    # A new deployment is red until its second run.
     completed = cloudwatch.Metric(
         namespace="LifePlatform/MonitoringAudit", metric_name="RunCompleted", period=Duration.seconds(3600), statistic="Sum"
     )
@@ -156,15 +169,15 @@ def add_monitoring_audit(scope, fn, digest_topic, urgent_topic) -> bool:
         "MonitoringAuditSilent",
         alarm_name="monitoring-audit-silent",
         alarm_description=(
-            "#6747: no monitoring audit run has completed for 14 hours: a twice-daily run was missed, or it did not finish. "
-            "Other invocations of life-platform-qa-smoke do not count. Check the two MonitoringAudit schedules, then the "
-            "[AUDIT] lines and any error in /aws/lambda/life-platform-qa-smoke."
+            "#6747: fewer than two monitoring audit runs completed in the last 26 hours: a twice-daily run was missed, did not finish, "
+            "or could not read its conditions. Other invocations of life-platform-qa-smoke do not count. Check the two MonitoringAudit "
+            "schedules, then the [AUDIT] lines (INCOMPLETE says what was unreadable) and any error in /aws/lambda/life-platform-qa-smoke."
         ),
         metric=cloudwatch.MathExpression(
             expression="FILL(completed, 0)", using_metrics={"completed": completed}, period=Duration.seconds(3600)
         ),
-        evaluation_periods=14,
-        datapoints_to_alarm=14,
+        evaluation_periods=26,
+        datapoints_to_alarm=25,
         threshold=1,
         comparison_operator=cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
         treat_missing_data=cloudwatch.TreatMissingData.BREACHING,

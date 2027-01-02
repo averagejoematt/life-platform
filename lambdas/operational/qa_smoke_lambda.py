@@ -590,8 +590,7 @@ def check_receipt_replay():
 
 
 def _iso_week_id(dt):
-    iso = dt.isocalendar()
-    return f"{iso[0]}-W{iso[1]:02d}"
+    return f"{dt:%G-W%V}"
 
 
 def check_predict_week_freshness():
@@ -1072,7 +1071,8 @@ def check_coach_ensemble_phase_stamp_coverage():
 
 
 def _blog_links_retired():
-    return [Check("blog:links", "Blog Links", CONTENT_TRUTH).pause("Blog — paused (chronicle now lives at /story/); returns if revived")]
+    msg = "Blog — paused (chronicle now lives at /story/ in v4); will return if revived"
+    return [Check("blog:links", "Blog Links", CONTENT_TRUTH).pause(msg)]
 
 
 SWEEP_LAG_DAYS = 1  # the nightly pre-draft sweep (19:00 PT) runs between a draft turning ORPHAN_DRAFT_DAYS and this leg

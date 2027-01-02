@@ -187,7 +187,17 @@ def test_the_source_pause_reads_the_source_registry():
 
 # ── the rule ───────────────────────────────────────────────────────────────────
 
-RULE = {"comparison": "GreaterThanOrEqualToThreshold", "threshold": 1.0, "datapoints_to_alarm": 2, "evaluation_periods": 3, "period": 3600}
+_METRIC = {"Namespace": "LifePlatform/Synthetic", "MetricName": "M"}
+_QUERY = {"Id": "m", "MetricStat": {"Metric": _METRIC, "Period": 3600, "Stat": "Maximum"}, "ReturnData": True}
+RULE = {
+    "queries": [_QUERY],
+    "return_id": "m",
+    "comparison": "GreaterThanOrEqualToThreshold",
+    "threshold": 1.0,
+    "datapoints_to_alarm": 2,
+    "evaluation_periods": 3,
+    "period": 3600,
+}
 
 
 @pytest.mark.parametrize(
@@ -214,19 +224,20 @@ def test_a_blip_inside_the_lookback_is_still_a_finding():
     blip = int((end - timedelta(hours=6)).timestamp())
     result = audit.evaluate(condition, {blip: 5.0}, end)
     assert result["breached"] is True and result["breaching_now"] is False
-    assert result["first_breach_at"] == (end - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # The first minute-step window that holds the datapoint's own minute.
+    assert result["first_breach_at"] == result["onset_at"] == (end - timedelta(hours=6, minutes=-1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def test_a_blip_older_than_the_lookback_is_not_a_finding():
     condition = dict(RULE, treat_missing="notBreaching", datapoints_to_alarm=1, evaluation_periods=1)
     end = audit.aligned(NOW)
-    old = int((end - timedelta(hours=registry.LOOKBACK_HOURS + 2)).timestamp())
+    old = int((end - timedelta(hours=registry.LOOKBACK_HOURS + 4)).timestamp())
     assert audit.evaluate(condition, {old: 5.0}, end)["breached"] is False
 
 
 def test_the_lookback_covers_the_gap_between_two_runs():
-    """Two runs a day are 12 h apart; the look-back must be longer, and no target shorter than it allows."""
-    assert registry.LOOKBACK_HOURS > 12
+    """Two runs are 12 h apart, and 13 h on the night the clock goes back; the look-back must overlap both."""
+    assert registry.LOOKBACK_HOURS * 3600 >= 13 * 3600 + audit.ABSENCE_GRACE_SECONDS
     assert all(0 < check.latency_target_hours <= registry.LOOKBACK_HOURS for check in registry.CHECKS.values())
 
 
@@ -240,9 +251,20 @@ def test_the_plan_keeps_ids_unique_and_calls_under_the_limit():
         ids = [q["Id"] for q in call["queries"]]
         assert len(ids) == len(set(ids)) and len(ids) <= audit.MAX_QUERIES_PER_CALL
         assert all(re.fullmatch(r"[a-z][a-zA-Z0-9_]*", i) for i in ids)
-        assert {q["MetricStat"]["Period"] for q in call["queries"] if "MetricStat" in q}.__len__() == 1
+        assert call["start"] < call["end"] <= audit.aligned(NOW)
         returned += list(call["returns"].values())
-    assert sorted(returned) == sorted(CONDITIONS)
+    assert set(returned) == set(CONDITIONS)
+    # Read once when it can be re-aggregated; once per phase otherwise.
+    for name, condition in CONDITIONS.items():
+        assert (returned.count(name) == 1) == audit.grid_of(condition).rolled, name
+
+
+def test_what_a_run_asks_of_the_metric_store_is_reported_and_bounded():
+    """GetMetricData is charged per metric requested, so the sliding windows may not grow it unseen."""
+    report, fake = _run(CONDITIONS, lambda n, at: quiet_value(CONDITIONS[n]))
+    asked = sum(1 for call in fake.metric_calls for q in call["MetricDataQueries"] if "MetricStat" in q)
+    assert report["reads"] == {"calls": len(fake.metric_calls), "metrics_requested": asked}
+    assert len(CONDITIONS) < asked <= 500 and len(fake.metric_calls) <= 120
 
 
 def test_an_expression_is_rewritten_to_its_qualified_ids():
@@ -288,8 +310,120 @@ def test_the_emf_line_carries_the_counts_the_audit_alarm_reads():
     line = json.loads(audit.emf_line(report))
     spec = line["_aws"]["CloudWatchMetrics"][0]
     assert spec["Namespace"] == registry.AUDIT_NAMESPACE and spec["Dimensions"] == [[]]
-    assert {m["Name"] for m in spec["Metrics"]} == {"RunCompleted", "FailCount", "CriticalFailCount", "PausedCount", "ErrorCount"}
-    assert line["RunCompleted"] == 1 and line["CriticalFailCount"] >= 1 and line["FailCount"] == 1
+    assert {m["Name"] for m in spec["Metrics"]} == {
+        "RunCompleted",
+        "FailCount",
+        "CriticalFailCount",
+        "NewCriticalFailCount",
+        "PausedCount",
+        "ErrorCount",
+    }
+    assert line["CriticalFailCount"] >= 1 and line["FailCount"] == 1
+    assert line["RunCompleted"] == 0  # every other condition had no row that could be read
+
+
+def _report_with(errored=()):
+    rows = {n: {"critical": registry.is_critical(n), "status": audit.ERROR if n in errored else audit.PASS} for n in registry.REPLACED}
+    return audit.build_report(audit.aligned(NOW), rows)
+
+
+def _completed(report):
+    return json.loads(audit.emf_line(report))["RunCompleted"]
+
+
+def test_a_run_that_could_not_read_its_conditions_is_not_a_completed_run():
+    critical = sorted(n for n in registry.REPLACED if registry.is_critical(n))
+    routine = sorted(n for n in registry.REPLACED if not registry.is_critical(n) and registry.REPLACED[n][0] == "A-FRESH")
+    assert _completed(_report_with()) == 1
+    # One unreadable critical condition blocks it, whichever it is.
+    assert [n for n in critical if _completed(_report_with([n])) != 0] == []
+    # A stray routine series does not; more than the allowance does.
+    allowed = audit.MAX_UNREADABLE_ROUTINE
+    assert _completed(_report_with(routine[:allowed])) == 1
+    over = _report_with(routine[: allowed + 1])
+    assert _completed(over) == 0 and f"{allowed + 1} routine" in over["verdict"]["incomplete_because"][0]
+    # Every routine condition unreadable, every critical one fine: the case that used to count as complete.
+    everything = [n for n in registry.REPLACED if not registry.is_critical(n)]
+    assert _completed(_report_with(everything)) == 0
+    # A check with nothing readable blocks it even inside the allowance.
+    alone = next(
+        c for c in registry.CHECKS if len(registry.alarms_of(c)) <= allowed and not any(map(registry.is_critical, registry.alarms_of(c)))
+    )
+    assert _completed(_report_with(registry.alarms_of(alone))) == 0
+
+
+# ── new against standing ───────────────────────────────────────────────────────
+
+CRITICAL = "life-platform-dlq-consumer-errors"  # 300 s, 1 of 1
+STANDING = "calibration-deadman"
+
+
+def _stored(at, breaching, conditions=None):
+    """A stored run report at `at`, where `breaching(name, moment)` says what was breaching when."""
+    conditions = conditions or {n: CONDITIONS[n] for n in (CRITICAL, STANDING)}
+    fake = FakeCloudWatch(conditions, lambda n, m: breaching_value(conditions[n]) if breaching(n, m) else quiet_value(conditions[n]))
+    rows = audit.audit(fake, at, conditions, NEVER_PAUSED)
+    kept = {n: _row(rows, n) for n in conditions}
+    return audit.build_report(audit.aligned(at), kept)
+
+
+def _new(report, previous, had_earlier=True):
+    return audit.compare_with_previous(report, previous, had_earlier, CONDITIONS)["verdict"]["new_critical"]
+
+
+def test_only_a_critical_condition_that_began_failing_since_the_last_report_is_new():
+    first, second = NOW, NOW + timedelta(hours=12)
+    always = lambda n, m: n == STANDING  # noqa: E731
+    before = _stored(first, always)
+    assert before["verdict"]["critical_failing"] == [STANDING]
+    # A red that stands is not new, and it does not hide the one that is.
+    begins = second - timedelta(hours=5)
+    after = _stored(second, lambda n, m: n == STANDING or begins <= m < begins + timedelta(minutes=10))
+    assert _new(after, before) == [CRITICAL]
+    assert after["verdict"]["standing_critical"] == [STANDING] and after["verdict"]["critical_failing"] == [STANDING, CRITICAL]
+    assert _new(_stored(second, always), before) == []
+
+
+def test_the_overlap_does_not_report_one_failure_twice_and_a_second_episode_is_new():
+    first, second = NOW, NOW + timedelta(hours=12)
+    early = first - timedelta(hours=1)  # inside both look-backs
+    one = lambda n, m: n == CRITICAL and early <= m < early + timedelta(minutes=10)  # noqa: E731
+    before = _stored(first, one)
+    assert before["verdict"]["critical_failing"] == [CRITICAL]
+    again = _stored(second, one)
+    assert again["verdict"]["critical_failing"] == [CRITICAL] and _new(again, before) == []
+    later = first + timedelta(hours=6)
+    assert _new(_stored(second, lambda n, m: one(n, m) or (n == CRITICAL and later <= m < later + timedelta(minutes=5))), before) == [
+        CRITICAL
+    ]
+
+
+def test_the_rule_for_a_missing_previous_report():
+    standing = lambda: _stored(NOW, lambda n, m: n == STANDING)  # noqa: E731
+    # The first run ever is the baseline: nothing is new, and what stands is still named.
+    report = standing()
+    assert _new(report, None, had_earlier=False) == [] and report["compared_with"] == "baseline"
+    assert report["verdict"]["standing_critical"] == [STANDING]
+    # Reports exist but the newest cannot be read: everything failing counts as new.
+    report = standing()
+    assert _new(report, None, had_earlier=True) == [STANDING] and report["compared_with"] == "unreadable"
+
+
+def test_an_unreadable_critical_condition_is_new_once():
+    fine, errored = _report_with(), _report_with([CRITICAL])
+    assert _new(errored, fine) == [CRITICAL]
+    assert _new(_report_with([CRITICAL]), errored) == []
+
+
+def test_the_previous_report_is_the_newest_earlier_one():
+    s3 = FakeS3()
+    assert audit.previous_report(s3, "b", f"{audit.RUNS_PREFIX}2031/03/04/131500Z.json") == (None, False)
+    for hour in ("011500", "131500"):
+        s3.objects[f"{audit.RUNS_PREFIX}2031/03/04/{hour}Z.json"] = json.dumps({"schema": audit.REPORT_SCHEMA, "at": hour}).encode()
+    found, earlier = audit.previous_report(s3, "b", f"{audit.RUNS_PREFIX}2031/03/04/131500Z.json")
+    assert found["at"] == "011500" and earlier is True
+    s3.objects[f"{audit.RUNS_PREFIX}2031/03/04/011500Z.json"] = b"not json"
+    assert audit.previous_report(s3, "b", f"{audit.RUNS_PREFIX}2031/03/04/131500Z.json") == (None, True)
 
 
 def test_run_stores_one_report_under_its_prefix_and_says_report_only(monkeypatch):
@@ -385,8 +519,8 @@ def test_a_synthetic_run_writes_a_metric_only_on_request_and_never_the_heartbeat
     assert not any(line.startswith("{") for line in emitted)
     *_, emitted = _synthetic({critical: [1]}, emit_verdict=True)
     (line,) = [json.loads(text) for text in emitted if text.startswith("{")]
-    assert line["CriticalFailCount"] == 1 and line["Synthetic"] == "case-1"
-    assert [m["Name"] for m in line["_aws"]["CloudWatchMetrics"][0]["Metrics"]] == ["CriticalFailCount"]
+    assert line["NewCriticalFailCount"] == 1 and line["Synthetic"] == "case-1"
+    assert [m["Name"] for m in line["_aws"]["CloudWatchMetrics"][0]["Metrics"]] == ["NewCriticalFailCount"]
     assert registry.HEARTBEAT_METRIC not in line
 
 
