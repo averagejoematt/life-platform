@@ -1,0 +1,45 @@
+# The monitoring profile's synth contract at PR time (#6747). `deploy/check_monitoring_profile.py` synthesizes the
+# CDK app three ways and holds: the default profile (`full`) leaves every existing alarm byte-identical, the `audit`
+# profile omits exactly the alarms the registry says the consolidated audit replaces and leaves no dangling
+# reference, and the generated metric conditions the audit evaluates equal the synthesized templates.
+#   * NO AWS: the app synthesizes offline, so the job needs no role.
+#   * Path filter = every input of a synthesized alarm or of the generated conditions file (cdk/, the schedule
+#     table, the registry, the source registry its pause facets read) + the checker and this workflow.
+
+name: Monitoring profile (PR)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cdk/**'
+      - 'config/schedules.json'
+      - 'lambdas/operational/monitoring_audit_registry.py'
+      - 'lambdas/operational/monitoring_audit_specs.json'
+      - 'lambdas/ingestion/source_registry.py'
+      - 'deploy/check_monitoring_profile.py'
+      - '.github/workflows/monitoring-profile.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoring-profile-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    name: Monitoring profile synth (full unchanged, audit consistent)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-ci
+
+      - name: CDK library (the lib pin of record is cdk/requirements.txt; the app is run directly, no CLI)
+        run: pip install --quiet -r cdk/requirements.txt
+
+      - name: Monitoring profile synth contract
+        # Unpiped: the script's own exit code is the verdict (the #3103 class).
+        run: python3 deploy/check_monitoring_profile.py

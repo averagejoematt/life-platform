@@ -246,6 +246,19 @@ LEDGER: dict[str, dict] = {
         series_budget=12,
         note="3 alarms plus the daily traffic digest (traffic_digest_lambda) — alarm AND reader.",
     ),
+    "LifePlatform/MonitoringAudit": _row(
+        owner="lambdas/operational/monitoring_audit.py",
+        verdict=KEEP,
+        cardinality=FIXED,
+        driver=None,
+        live_series=0,
+        series_budget=8,
+        note=(
+            "#6747: the consolidated monitoring audit's run summary — five dimensionless series, one EMF line per "
+            "run, two runs a day. Read by the monitoring-audit-critical-failed alarm. Not live until the "
+            "`monitoring_audit` context is `shadow` (nothing invokes the audit mode before then)."
+        ),
+    ),
     "LifePlatform/Budget": _row(
         owner="lambdas/operational/cost_governor_lambda.py",
         verdict=KEEP,

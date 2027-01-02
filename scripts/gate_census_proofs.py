@@ -6017,6 +6017,70 @@ STRUCTURAL_HAND_PROOFS["structural::test_mcp_warmer_secret_swap_5513.py"] = {
     "proved_on": "2026-12-13",
 }
 
+# #6747 — the consolidated monitoring audit (report-only) and its monitoring profile. Every plant below was made ONE AT A TIME in the
+# real file, its command run, and the file restored from memory with its md5 checked against the pre-mutation value.
+GUARD_PROOFS["guard::lambdas/operational/monitoring_audit.py"] = {
+    "gate_name": "lambdas/operational/monitoring_audit.py",
+    "command": (
+        "python3 -m pytest tests/test_monitoring_audit_6747.py tests/test_monitoring_audit_heartbeat_6747.py "
+        "tests/test_monitoring_audit_compare_6747.py -q -p no:cacheprovider   # baseline 61 passed"
+    ),
+    "mutation": (
+        "M1 a condition with no datapoint reads `pass`; M2 a PartialData series accepted; M3 `paused` no longer outranks a breaching "
+        "series; M4 a synthetic request naming an unaudited condition accepted; M5 a synthetic run writes the heartbeat metric; M6 the "
+        "heartbeat metric printed before the audit does its work."
+    ),
+    "observed": (
+        "2027-01-01. M1, M2, M4 1 failed each; M3, M5 2 failed each (M5 includes test_a_synthetic_run_cannot_stand_in_for_a_missed_one); "
+        "M6 3 failed (includes test_an_audit_that_raises_before_it_emits_breaches_both_alarms). RESTORED 61 passed."
+    ),
+    "scope": (
+        "The rule, pause, no-data and report code over fake AWS clients, and a model of CloudWatch's alarm arithmetic replayed over the "
+        "metrics the real entry point prints. NOT SEEN: CloudWatch itself; agreement with the live alarms is what the daily comparison measures."
+    ),
+    "proved_on": "2027-01-01",
+}
+GUARD_PROOFS["guard::lambdas/operational/monitoring_audit_registry.py"] = {
+    "gate_name": "lambdas/operational/monitoring_audit_registry.py",
+    "command": "python3 -m pytest tests/test_monitoring_audit_registry_6747.py -q -p no:cacheprovider   # baseline 21 passed",
+    "mutation": (
+        "M1 validate_profile() accepts an unknown profile; M2 omitted_alarms() omits under `full`; M3 one urgent-routed alarm marked "
+        "ROUTINE; M4 one REPLACED row deleted."
+    ),
+    "observed": "2027-01-01. M1-M4 1 failed each, each in the test named for that rule. RESTORED 21 passed.",
+    "scope": "The registry against the alarms the stacks declare (AST), the model's routing and the generated conditions file; not the live alarms.",
+    "proved_on": "2027-01-01",
+}
+GUARD_PROOFS["guard::deploy/check_monitoring_profile.py"] = {
+    "gate_name": "deploy/check_monitoring_profile.py",
+    "command": "python3 -m pytest tests/test_monitoring_profile_synth_6747.py -q -p no:cacheprovider   # baseline 18 passed",
+    "mutation": (
+        "M1 changed_alarms() skips every alarm; M2 dangling_references() records nothing for a resource; M3 removed_resources() always "
+        "empty; M4 an unresolvable metric dimension is stringified instead of refused."
+    ),
+    "observed": "2027-01-01. M1 3 failed, M2 1 failed, M3 3 failed, M4 1 failed. RESTORED 18 passed.",
+    "scope": "The pure comparison functions on fixture templates. The real synthesized trees are the CI step's proof below.",
+    "proved_on": "2027-01-01",
+}
+CI_PROOFS["ci::monitoring-profile.yml::profile::3"] = {
+    "gate_name": "profile / Monitoring profile synth contract",
+    "command": "python3 deploy/check_monitoring_profile.py   # the step's own run line, unpiped; real aws-cdk-lib synths; baseline exit 0",
+    "mutation": (
+        "M1 an audited alarm's threshold changed in cdk/stacks/monitoring_stack.py (life-platform-dlq-consumer-errors 1 -> 2); M2 the "
+        "heartbeat in cdk/stacks/monitoring_profile.py pointed at the function's native Invocations; M3 apply_monitoring_profile() drops "
+        "one alarm under `full`; M4 the `audit` profile allowed without the audit being built."
+    ),
+    "observed": (
+        "2027-01-01. Exit 1 each. M1, M2: `monitoring_audit_specs.json is stale against the synthesized templates`. M3: `shadow+full: "
+        "existing alarm hevy-restamp-errors: absent`. M4: `audit alone: synthesized`. RESTORED exit 0."
+    ),
+    "scope": (
+        "NOT SEEN: a NEW alarm added to a stack (it is a kept alarm by default, and a plant of one exits 0 by design); the live account. "
+        "The workflow's path filter is held by tests/test_monitoring_profile_synth_6747.py."
+    ),
+    "proved_on": "2027-01-01",
+}
+
 # #6683 — the apple_health percent-scale contract: `deploy/normalise_apple_health_pct_6683.SCALE_RULES` names how each
 # `*_pct` field's fraction-scaled rows are recognised. Each entry is a gate: deleting it leaves the field unclassified,
 # which the writer pin (every `*_pct` field the HAE webhook can write needs a rule) and/or the plan/check tests catch.

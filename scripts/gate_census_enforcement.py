@@ -223,6 +223,14 @@ VERDICTS = (VERDICT_PROVEN, VERDICT_ATTEMPTED, VERDICT_UNPROVEN, VERDICT_NOT_APP
 # into phantom gates by the family-3 walk, and this module would inject six of them
 # into the census it is cleaning up.
 NOT_APPLICABLE_REASONS: dict[str, str] = {
+    "lambdas/operational/monitoring_audit_compare.py": (
+        "A measurement, not a verdict (#6747): it classifies alarm transitions against the audit's own reports and stores the "
+        "record. No branch blocks or raises on a disagreement; the audit run catches any error it does hit."
+    ),
+    "lambdas/operational/monitoring_audit_entry.py": (
+        "Dispatch only (#6747): it routes one event mode to `monitoring_audit.run()` and every other event to the decorated "
+        "handler. The verdicts are `guard::lambdas/operational/monitoring_audit.py`'s, which is proven."
+    ),
     "lambdas/coach/derived_text_guard.py": (
         "A write-side transformer, not a verdict: `guard_output_item()` stamps `derived_from` and, when "
         "`coach.verdict_claims.findings()` reports a contradiction, holds the derived prose; it never raises and never "

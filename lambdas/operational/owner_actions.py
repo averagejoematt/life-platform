@@ -221,6 +221,14 @@ ALARM_WORDS: tuple[AlarmWords, ...] = (
         ),
     ),
     AlarmWords(
+        patterns=("monitoring-audit-critical-failed", "monitoring-audit-silent"),
+        family="the monitoring audit failed or did not run",
+        condition=(
+            "The twice-daily monitoring audit reported a failing critical check or raised an error, or no audit run "
+            "has completed for 14 hours."
+        ),
+    ),
+    AlarmWords(
         patterns=("ai-daily-spend-high-urgent", "ai-tokens-platform-daily-total-urgent"),
         family="AI spend ran high today",
         condition=(

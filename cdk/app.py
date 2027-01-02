@@ -36,6 +36,7 @@ from stacks.core_stack import CoreStack
 from stacks.email_stack import EmailStack
 from stacks.ingestion_stack import IngestionStack
 from stacks.mcp_stack import McpStack
+from stacks.monitoring_profile import apply_monitoring_profile
 from stacks.monitoring_stack import MonitoringStack
 from stacks.operational_stack import OperationalStack
 from stacks.reader_audience import assert_facet_fully_routed
@@ -168,5 +169,11 @@ backup = BackupStack(app, "LifePlatformBackup", env=cdk.Environment(account=acco
 # tree, and failing there would break a documented escape hatch rather than catch a defect.
 if not app.node.try_get_context("serve_bootstrap"):
     assert_facet_fully_routed()
+
+# ── #6747: the monitoring profile ──
+# Every alarm definition above has executed. Under the default profile (`full`) this returns
+# before it looks at the tree, so the templates are the ones the stacks built. Under `audit`
+# (selected nowhere) it takes the alarms the consolidated audit replaces out of the tree.
+apply_monitoring_profile(app)
 
 app.synth()

@@ -1233,6 +1233,68 @@ no deploy either way: it renders the new fields only when the API sends them.
 
 Activate the labelling group first; read the before/after numbers before the computed group.
 
+## The monitoring audit and the monitoring profile (#6747)
+
+**What it is.** A consolidated, deterministic, REPORT-ONLY audit inside `life-platform-qa-smoke`
+(`lambdas/operational/monitoring_audit.py`). A run evaluates, from the metric store, the condition
+of every alarm `lambdas/operational/monitoring_audit_registry.py` maps to a check, and writes a
+report. It makes no model call, changes no alarm and sends nothing.
+
+**Two settings, both CDK context, both defaulting to the unchanged tree** (`cdk/stacks/monitoring_profile.py`):
+
+| Context key | Values | Effect |
+|---|---|---|
+| `monitoring_audit` | `off` (default), `shadow` | `shadow` builds the audit's own resources: its two schedules (`life-platform-qa-smoke#MonitoringAuditMidday` and `#MonitoringAuditNight`, platform time zone, 12 h apart), its read grants, and the alarms `monitoring-audit-critical-failed` and `monitoring-audit-silent` |
+| `monitoring_profile` | `full` (default), `audit` | `full` creates every declared alarm. `audit` does not create the alarms the registry lists as replaced; it requires `shadow`. **`audit` is selected nowhere** (`tests/test_monitoring_audit_registry_6747.py` holds that) |
+
+The two alarms: `monitoring-audit-critical-failed` is red when a run reports a failing critical
+check or the function raises. `monitoring-audit-silent` is red when no audit run has COMPLETED for 14
+hours (about 2 hours after a missed slot). It reads `RunCompleted`, which only the audit path writes,
+so the nightly sweep and deploy-triggered invokes of the same function cannot hide a missed audit.
+
+With neither key set, no template contains any of it, and the function code path is inert: the
+audit runs only for an event whose `mode` is `monitoring_audit`, which only its own schedules send.
+
+**Turning the shadow on** is a reviewed change plus an attended deploy, both ask-first: set
+`"monitoring_audit": "shadow"` in `cdk/cdk.json`, then
+`bash deploy/cdk_deploy.sh LifePlatformOperational`. Turning it off is the reverse.
+
+**Where the output is.** Nothing is emailed.
+
+| Output | Where |
+|---|---|
+| Each run's report (per check, per alarm: `pass` / `fail` / `paused` / `no_data` / `error`) | `s3://matthew-life-platform/monitoring-audit/runs/<yyyy>/<mm>/<dd>/<HHMMSS>Z.json` |
+| A synthetic run's report (tagged `SYNTHETIC`, never compared) | `monitoring-audit/synthetic/<yyyy>/<mm>/<dd>/<HHMMSS>Z-<id>.json` |
+| The run's log lines and its EMF summary (`LifePlatform/MonitoringAudit`) | `[AUDIT]` lines in `/aws/lambda/life-platform-qa-smoke` |
+| The daily comparison: each alarm transition into ALARM classed `matched`, `matched_paused`, `unmatched` or `uncovered` | `monitoring-audit/compare/daily/<day>.json` |
+| The weekly comparison | `monitoring-audit/compare/weekly/<year>-W<ww>.json` and `.md` |
+
+A feature that is intentionally off reports `paused`, never `fail`: a source the source registry
+marks paused, or an absence condition on a function whose every schedule row is disabled. A
+condition with no datapoint to judge reports `no_data` and is named in the verdict; it is not a pass.
+
+**Exercising a check.** An event with a `synthetic` block evaluates fixture observations instead of the
+metric store, so no queue, table or setting is touched. The shape is in the docstring of
+`lambdas/operational/monitoring_audit.py`; `emit_verdict: true` is the only way one reaches a metric,
+and it reaches only the audit-failed alarm. Invoking the function is an AWS write: ask first.
+
+**Changing an alarm in `cdk/stacks`.** The audit evaluates the conditions in
+`lambdas/operational/monitoring_audit_specs.json`, which is GENERATED from the synthesized
+templates. After editing a replaced alarm, regenerate it:
+`python3 deploy/check_monitoring_profile.py --write` (needs `aws-cdk-lib`; no AWS access). The PR
+check `Monitoring profile (PR)` reds until it is current.
+
+**Back to `full`, one command.** After any switch to `audit`:
+
+```bash
+bash deploy/monitoring_profile_restore.sh            # add --print to see the command without running it
+```
+
+It deploys every stack that owns an omitted alarm with the profile forced to `full`, through
+`deploy/cdk_deploy.sh` (so the drift guard and the post-deploy sensor self-test apply). The alarms
+return under the same names; their earlier state history does not. Then set `monitoring_profile`
+back to `full` in `cdk/cdk.json` so the next ordinary deploy agrees.
+
 ## Common Issues
 
 ### Whoop/Withings/Strava: "Token expired" error
