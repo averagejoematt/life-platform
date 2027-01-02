@@ -96,9 +96,9 @@ def _profile_fault_may_hide_a_pause(today: date, newest: str, days: set) -> bool
     """True when this process could not read the operating profile and a pause may be in force."""
     from ai import operating_profile
 
-    from coach import narrative_cadence
-
-    paused_now = narrative_cadence.paused(today)  # reads the profile, so the fault below is this run's
+    # Read directly, not through the cadence: there a reader that raises answers as if there were no pause, and here
+    # that is the doubt itself. Raised, it reaches `record`, and no ask lapses.
+    paused_now = operating_profile.narrative_mode(today).paused
     fault = operating_profile.read_fault()
     return bool(fault) and (paused_now or newest in days or not fault.startswith(_LASTING_FAULTS))
 

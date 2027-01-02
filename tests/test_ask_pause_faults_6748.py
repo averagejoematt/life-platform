@@ -22,6 +22,7 @@ for _p in (ROOT / "lambdas", ROOT / "tests"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from ai import operating_profile_catalogue as cat  # noqa: E402
 from coach import (  # noqa: E402
     coach_prediction_evaluator as evaluator,
     commitment_grading as cg,
@@ -295,6 +296,21 @@ def test_with_no_parameter_the_grader_makes_no_write_it_did_not_make_before(grad
             assert op in ("get_item", "query") or row != npr.PK
             assert ":s" not in (kw.get("ExpressionAttributeValues") or {}) or "OUTPUT#" not in kw["ExpressionAttributeValues"][":s"]
     assert grader.closed() == set(ASKS) and not nc.paused(DAYS[39])
+
+
+@pytest.mark.parametrize("name", sorted(cat.PROFILES))
+def test_a_stop_with_no_usable_date_is_recorded_day_by_day(grader, name):
+    """Such a stop, and the mode its profile implies, begin on "today" whatever day it is, so the parameter never knows
+    about yesterday. The days recorded are still exactly the days it held, before and after it is deleted."""
+    grader.through(0, START - 1)
+    grader.profile.doc = {"all_ai": "off", "profile": name}
+    grader.profile.new_process()
+    for i in range(START, END):
+        grader.run(i)
+        assert grader.closed() == set() and grader.recorded() == _span(START, i + 1)
+    grader.profile.write(None)
+    grader.run(END)
+    assert grader.closed() == set() and grader.recorded() == _span(START, END)
 
 
 def test_a_mistyped_start_date_writes_a_bounded_record(grader):

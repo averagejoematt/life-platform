@@ -26,6 +26,7 @@ import time
 from typing import Any, Mapping, Optional
 
 from botocore.exceptions import ClientError
+from common import pacific_time
 
 EVENT_KEY = "narratives_on_demand"
 FORCE_KEY = "force"
@@ -43,13 +44,21 @@ def requested(event: Mapping[str, Any]) -> bool:
 
 def refusal(logger) -> Optional[dict]:
     """The result of a request the operating profile does not accept, or None when it may run."""
-    from ai import operating_profile, operating_profile_catalogue as cat
+    from ai import operating_profile_catalogue as cat
 
-    if operating_profile.allowed(cat.COACH_NARRATIVES, cat.ON_DEMAND):
+    from coach import narrative_cadence
+
+    key, today = cat.COACH_NARRATIVES, pacific_time.pacific_today()
+    accepted = narrative_cadence.in_force(
+        lambda reader, state: reader.allowed_in(state, key, cat.ON_DEMAND, today),
+        lambda state: cat.OFF not in (state.all_ai, state.on_demand_ai) and cat.ON_DEMAND in cat.KEYS[key].modes[state.history[key][-1][1]],
+        True,
+    )
+    if accepted:
         return None
-    mode = operating_profile.mode(cat.COACH_NARRATIVES)
+    mode = narrative_cadence.in_force(lambda _reader, state: state.mode_on(key, today), lambda state: state.history[key][-1][1], "unknown")
     logger.info(f"[coach-cadence] on-demand narratives refused: the operating profile does not accept them (mode {mode})")
-    return {"statusCode": 200, "skipped": "operating_profile", "key": cat.COACH_NARRATIVES, "mode": mode}
+    return {"statusCode": 200, "skipped": "operating_profile", "key": key, "mode": mode}
 
 
 def _claim_key(day: str, dry_run: bool) -> dict:

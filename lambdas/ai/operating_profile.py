@@ -79,7 +79,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
 import boto3
@@ -121,7 +121,7 @@ class UnknownKeyError(KeyError):
 def _is_day(value: Any) -> bool:
     """Exactly YYYY-MM-DD: days are compared as strings, so another ISO spelling is not one."""
     parsed = parse_day_key(value) if isinstance(value, str) else None
-    return parsed is not None and parsed.isoformat() == value
+    return parsed is not None and parsed.isoformat() == value and parsed > date.min  # a day with a day before it
 
 
 def _pacific_day(instant: datetime) -> str:
@@ -307,7 +307,11 @@ def _instant(value: str) -> Optional[datetime]:
     text = value.strip()
     if not (text.endswith(("Z", "z")) or "+" in text[10:] or "-" in text[10:]):
         return None
-    return parse_iso_utc(text)
+    instant = parse_iso_utc(text)
+    try:  # the first and last days of the calendar can be written, and have no Pacific day
+        return instant if instant is not None and _pacific_day(instant) else None
+    except (OverflowError, ValueError):
+        return None
 
 
 # ── The resolved state ──────────────────────────────────────────────────────────────────
@@ -557,9 +561,32 @@ def read_fault() -> str:
     return "" if _cache["reason"] == ABSENT_REASON else str(_cache["reason"])
 
 
+#: The last state this process resolved, and the document it came from: what `held` answers with.
+_resolved: dict[str, Any] = {"doc": None, "state": None}
+
+
+def held() -> State:
+    """What this process already knew, for when the reader itself fails: the last state it resolved, or the default.
+    A document that says `all_ai: off` is a stop even if nothing else could be made of it. Reads nothing."""
+    doc = _cache["doc"]
+    if doc is None:
+        return DEFAULT
+    if doc is not _resolved["doc"] and doc.get("all_ai") == cat.OFF:
+        stop = {"profile": cat.DEFAULT_PROFILE, "all_ai": cat.OFF}
+        return _settings_state(stop, "parameter", latest=_pacific_day(datetime.now(timezone.utc)))
+    return _resolved["state"] or DEFAULT
+
+
 def state(now: Optional[datetime] = None) -> State:
-    """The state in force now."""
-    return resolve(load(), now or datetime.now(timezone.utc))
+    """The state in force now. Never raises: a fault in here is logged like any failed read, and `held` answers."""
+    try:
+        doc = load()
+        current = resolve(doc, now or datetime.now(timezone.utc))
+    except Exception as e:  # noqa: BLE001 — a fault in the reader must not take a job down, or lift a stop
+        _cache["reason"] = _unreadable(f"Unexpected.{type(e).__name__}", str(e))
+        return held()
+    _resolved.update(doc=doc, state=current)
+    return current
 
 
 def _day(day: Any, now: datetime) -> str:

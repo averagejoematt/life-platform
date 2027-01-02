@@ -55,10 +55,13 @@ MODES (#6748)
 
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
 from typing import Iterable, Optional
 
 from common.pacific_time import parse_day_key  # THE calendar-day parse (#3741/#3609)
+
+logger = logging.getLogger(__name__)
 
 # date.weekday(): Monday == 0 ... Sunday == 6.
 NARRATIVE_WEEKDAYS = (0, 3)  # Monday, Thursday
@@ -92,41 +95,69 @@ def retired(day, retired_on: Optional[str] = None) -> bool:
     return bool(when) and _as_date(day) >= _as_date(when)
 
 
+def in_force(ask, plainly, fallback):
+    """``ask(reader, state)`` for the operating profile's state now. If that raises, the same for the last state this
+    process held, then ``plainly(state)``, which reads that state's own fields with no help from the reader: a fault must
+    not lift a stop that is already held. Only if all three raise is it ``fallback``, which is today's behaviour."""
+    from ai import operating_profile as reader
+
+    tries = (lambda: ask(reader, reader.state()), lambda: ask(reader, reader.held()), lambda: plainly(reader.held()))
+    for attempt in tries:
+        try:
+            return attempt()
+        except Exception as e:  # noqa: BLE001 — no fault in the reader may take the brief, a page or a monitor down
+            logger.error("[coach-cadence] the operating profile reader failed (%s: %s)", type(e).__name__, e)
+    return fallback
+
+
+def _mode(day):
+    """The narrative mode in force on `day`; today's when None."""
+    from ai import operating_profile_catalogue as cat
+    from common import pacific_time
+
+    key = pacific_time.pacific_today() if day is None else _as_date(day).isoformat()
+    return in_force(
+        lambda reader, state: reader.narrative_mode_in(state, key),
+        lambda state: cat.NARRATIVE_MODES[state.scheduled_narratives[-1][1]],
+        cat.NARRATIVE_MODES[cat.FULL_MODE],
+    )
+
+
+def _pauses() -> tuple:
+    return in_force(lambda reader, state: reader.narrative_pauses_in(state), lambda _state: (), ())
+
+
 def _weekdays(day=None) -> tuple:
     """The weekdays narratives are written on in the mode in force on `day` (today when omitted); `()` while paused.
     The Full days are ``NARRATIVE_WEEKDAYS`` itself, so this constant stays the one definition of them."""
-    from ai import operating_profile, operating_profile_catalogue as cat
+    from ai import operating_profile_catalogue as cat
 
-    mode = operating_profile.narrative_mode(None if day is None else _as_date(day))
+    mode = _mode(day)
     return NARRATIVE_WEEKDAYS if mode == cat.NARRATIVE_MODES[cat.FULL_MODE] else mode.weekdays
 
 
 def paused(day) -> bool:
     """True when the mode in force on `day` writes no scheduled narrative. Reversible; never ``retired``."""
-    from ai import operating_profile
-
-    return operating_profile.narrative_mode(_as_date(day)).paused
+    return _mode(day).paused
 
 
 def last_paused_day(day) -> Optional[str]:
     """The newest paused day on or before `day` (YYYY-MM-DD), or None when no pause is on record."""
-    from ai import operating_profile
-
     key = _as_date(day).isoformat()
-    return max((min(last or key, key) for first, last in operating_profile.narrative_pauses() if first <= key), default=None)
+    return max((min(last or key, key) for first, last in _pauses() if first <= key), default=None)
 
 
 def paused_since(day) -> str:
     """The first day of the pause `day` is in; "" when it is in none or its start is not on record."""
-    from ai import operating_profile
-
     key = _as_date(day).isoformat()
-    return next((first for first, last in operating_profile.narrative_pauses() if first <= key <= (last or key)), "")
+    return next((first for first, last in _pauses() if first <= key <= (last or key)), "")
 
 
 def standing_down(day) -> bool:
     """True on a paused day, and on the days after a pause until its first narrative day. No coach has written since
     the pause on any of them, so none counts against a coach, an ask or a monitor."""
+    if paused(day):
+        return True
     last = last_paused_day(day)
     if last is None:
         return False
