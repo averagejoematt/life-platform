@@ -116,8 +116,9 @@ def schedule_rows() -> dict[str, str]:
     return {key: row["function"] for key, row in table.items()}
 
 
-def _walk(entry_file: str) -> dict:
-    """Every (module, scope) reachable from the entry file's scopes → its parent, breadth first."""
+def _walk(entry_file: str, branch: str = "") -> dict:
+    """Every (module, scope) reachable from the entry file's scopes → its parent, breadth first.
+    With `branch`, only from that one function: a name in the entry file, or `package.module.name`."""
     path = os.path.join(REPO, entry_file)
     own = os.path.dirname(path)
     roots = tuple(ge.DEFAULT_ROOTS) if own in ge.DEFAULT_ROOTS else (own,) + tuple(ge.DEFAULT_ROOTS)
@@ -126,6 +127,12 @@ def _walk(entry_file: str) -> dict:
     if entry is None:
         return {}
     parent: dict = {(module, scope): None for scope in entry.scopes}
+    if branch:
+        where, _, scope = branch.rpartition(".")
+        found = ge.facts(where, roots) if where else entry
+        if found is None or scope not in found.scopes:
+            raise LookupError(f"{entry_file}: no function {branch!r}")
+        parent = {(where or module, scope): None}
     queue = collections.deque(parent)
     while queue:
         cur = queue.popleft()
@@ -162,6 +169,19 @@ def reach(entry_file: str) -> tuple:
     verb = next((v for v in sorted(MODEL_CALL_VERBS) if v in parent), None)
     reader = next((s for s in sorted(parent) if s[0] == READER_MODULE), None)
     return (tuple(_path_to(parent, verb)) if verb else (), tuple(_path_to(parent, reader)) if reader else ())
+
+
+@functools.lru_cache(maxsize=None)
+def branch_reach(entry_file: str, branch: str) -> tuple:
+    """The call path to a model verb from ONE branch of a handler, or (). The branch itself must be
+    something the handler reaches, so a renamed or unrouted function is an error, not a silent ()."""
+    parent = _walk(entry_file, branch)
+    module, scope = next(iter(parent))
+    # one module has two names here: `operational.x` and `lambdas.operational.x`
+    if (module.removeprefix("lambdas."), scope) not in {(m.removeprefix("lambdas."), s) for m, s in _walk(entry_file)}:
+        raise LookupError(f"{entry_file}: nothing in the handler reaches {branch!r}")
+    verb = next((v for v in sorted(MODEL_CALL_VERBS) if v in parent), None)
+    return tuple(_path_to(parent, verb)) if verb else ()
 
 
 def model_calling_functions() -> dict[str, tuple]:

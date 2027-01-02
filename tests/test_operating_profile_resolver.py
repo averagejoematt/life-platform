@@ -272,7 +272,7 @@ def test_a_pause_by_the_master_switch_is_dated_like_a_pause_by_mode():
     it and after it expired must each answer as they ran."""
     doc = {
         "scheduled_ai_except_extractors": "off",
-        "modes": {"coach_narratives": {"mode": "full", "since": "2026-03-02", "prev": "full"}},
+        "switches_since": "2026-03-02",
         "until": "2026-04-01T08:00:00Z",
         "revert": {"profile": "FULL"},
     }
@@ -284,6 +284,50 @@ def test_a_pause_by_the_master_switch_is_dated_like_a_pause_by_mode():
     assert op.narrative_mode_in(during).paused is True
     assert op.narrative_mode_in(after).weekdays == (0, 3) == op.narrative_mode_in(after, "2026-04-01").weekdays
     assert op.allowed_in(after, "coach_narratives", cat.SCHEDULED) is True
+
+
+def _paused(state, *days):
+    return [op.narrative_mode_in(state, day).paused for day in days]
+
+
+def test_an_emergency_stop_keeps_the_history_that_was_already_there():
+    """Weekly from 2 March, all AI off on 8 March: the weeks before the stop stay weekly."""
+    weekly = {"coach_narratives": {"mode": "weekly", "since": "2026-03-02", "prev": "full"}}
+    state = _state(all_ai="off", modes=weekly, change={**CHANGE, "made_at": "2026-03-08T20:00:00Z"})
+    assert op.narrative_mode_in(state, "2026-03-01").weekdays == (0, 3)
+    assert op.narrative_mode_in(state, "2026-03-07").weekdays == (0,)
+    assert _paused(state, "2026-03-08", None) == [True, True]
+
+
+@pytest.mark.parametrize("made_at", ["yesterday", "2026-03-08", "2026-13-45T00:00:00Z"])
+def test_an_emergency_stop_with_no_usable_date_rewrites_no_past_day(made_at):
+    doc = {"v": 1, "profile": "FULL", "all_ai": "off", "change": {**CHANGE, "made_at": made_at}}
+    assert op.validate(doc) == [], "an emergency document is never refused over a date"
+    state = op.resolve(doc, NOW)
+    assert op.still_running(state) == {cat.SCHEDULED: (), cat.ON_DEMAND: ()}
+    assert _paused(state, "2025-12-01", "2026-03-09", "2026-03-10", None) == [False, False, True, True]
+    # a bad `switches_since` does not refuse it either
+    assert op.validate({**doc, "switches_since": "March"}) == []
+
+
+@pytest.mark.parametrize("switch", [{"scheduled_ai_except_extractors": "off"}, {"profile": "PRESERVATION"}, {"all_ai": "off"}])
+def test_a_switch_with_a_future_since_reports_what_it_refuses(switch):
+    """The mode changes on the 20th, but the switch stops the narratives now: the report must say so."""
+    later = {"coach_narratives": {"mode": "off", "since": "2026-03-20", "prev": "full"}}
+    state = _state(modes=later, change={**CHANGE, "made_at": "2026-03-05T18:00:00Z"}, **switch)
+    assert op.allowed_in(state, "coach_narratives", cat.SCHEDULED) is False
+    assert _paused(state, "2026-03-04", "2026-03-05", "2026-03-10", "2026-03-20", None) == [False, True, True, True, True]
+
+
+def test_a_switch_is_never_dated_later_than_the_day_it_is_read():
+    for late in ({"switches_since": "2026-05-01"}, {"change": {**CHANGE, "made_at": "2026-05-01T18:00:00Z"}}):
+        assert _paused(_state(scheduled_ai_except_extractors="off", **late), "2026-03-09", "2026-03-10") == [False, True], late
+
+
+def test_a_later_edit_keeps_the_switch_day_with_switches_since():
+    edited = {"change": {**CHANGE, "made_at": "2026-03-09T18:00:00Z"}, "scheduled_ai_except_extractors": "off"}
+    assert _paused(_state(**edited), "2026-03-05") == [False]
+    assert _paused(_state(**edited, switches_since="2026-03-02"), "2026-03-01", "2026-03-05") == [False, True]
 
 
 def test_a_future_since_takes_effect_on_its_day(monkeypatch):

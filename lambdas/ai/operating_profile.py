@@ -9,7 +9,7 @@ capability. Its vocabulary (keys, modes, profiles) is `ai/operating_profile_cata
      "until": null, "revert": null,
      "change": {"who": "owner", "why": "...", "made_at": "2027-01-01T20:00:00Z", "review_on": "2027-02-01"}}
 
-THE DEFAULT IS TODAY. With the parameter absent, unreadable or invalid, every answer here is the
+THE DEFAULT IS TODAY. With the parameter absent, or with no valid document ever read, every answer here is the
 `FULL` profile: every key runs, every switch is on, coach narratives are `full`. So
 shipping this module, and later wiring callers to it, changes nothing until the parameter is
 written (`tests/test_operating_profile_default_is_today.py`).
@@ -26,8 +26,11 @@ The decision, in this order (`allowed`):
   4. an on-demand job is refused while `on_demand_ai` is `off` — independent of rule 3;
   5. otherwise the key's mode decides.
 
-AN EMERGENCY STOP CAN LAPSE. An unreadable parameter resolves to the default, so it resolves to
-AI running, `all_ai` included (ADR-177 says why). The lapse is logged at ERROR, never silent.
+A READ THAT FAILS DOES NOT LIFT A STOP. Within a running process the last valid document stays in
+force when a read fails or returns an invalid document, and each such read is logged at ERROR. Only
+a deleted parameter (`ParameterNotFound`) goes back to the default. A process that has never read a
+valid document has nothing to keep, so a failed FIRST read resolves to the default, AI running
+(ADR-177 says why); it is retried within seconds, not minutes.
 
 The budget tier (`ai/budget_guard.py`) is a separate, later rule and is not read here.
 
@@ -44,12 +47,14 @@ state and records the change in the key's history, so nothing has to run for a p
 
 Mode history: a key's entry carries `since` (a Pacific day) and `prev`, so `mode(key, day)`
 answers for a PAST day with the mode that was in force then. A monitor that judges yesterday
-must not judge it by today's mode. A named profile and a master switch change the coach
-narratives too, so a document under which they do not run in full must carry a `coach_narratives`
-entry whatever caused it; its `since` is the day that state began. A `since` in the future takes
-effect on its day. The switches themselves hold from the moment the document is read. Only
-`all_ai: off` needs no entry — an emergency document must not be refused over a date — and is
-then dated by `change.made_at`.
+must not judge it by today's mode. A profile whose narratives are not `full` must therefore come
+with a `coach_narratives` entry. A `since` in the future takes effect on its day.
+
+Switch history: a switch holds from the moment the document is read, never later, and it does not
+rewrite the days before it. Its first day is `switches_since`, or the Pacific day of
+`change.made_at` when that is not given; carry `switches_since` forward when a later edit leaves the
+switches alone. An `all_ai: off` document is never refused over a date: with no usable one, its
+first day is always the current day, so a past day reads as before the stop until the date is fixed.
 
 Pure functions (`validate`, `resolve`, `allowed`, `mode_on`) take the document, the state and the
 clock as arguments. Only `load` touches SSM.
@@ -79,13 +84,16 @@ PARAMETER = os.environ.get("OPERATING_PROFILE_PARAM", "/life-platform/operating-
 VERSION = 1
 _REGION = os.environ.get("AWS_REGION", "us-west-2")
 _CACHE_TTL_S = 300  # the budget tier's window: a change takes effect within five minutes
+_COLD_RETRY_S = 15  # after a failed read with no last valid document: try again soon
 
 ABSENT_MARKER = "OPERATING_PROFILE_ABSENT"
+ABSENT_REASON = "ParameterNotFound"
 UNREADABLE_MARKER = "OPERATING_PROFILE_UNREADABLE"
+KEPT_MARKER = "OPERATING_PROFILE_KEPT_LAST_VALID"
 
 _SWITCHES = ("all_ai", "scheduled_ai_except_extractors", "on_demand_ai")
 _REVERT_FIELDS = ("profile", *_SWITCHES, "exceptions", "modes")
-_TOP_LEVEL = ("v", *_REVERT_FIELDS, "until", "revert", "change")
+_TOP_LEVEL = ("v", *_REVERT_FIELDS, "switches_since", "until", "revert", "change")
 _CHANGE_REQUIRED = ("who", "why", "made_at", "review_on")
 
 
@@ -96,6 +104,16 @@ class ProfilePaused(BudgetExceeded):
 
 class UnknownKeyError(KeyError):
     """A governing key with no `KEYS` row — a typo fails loudly, never as a silent allow."""
+
+
+def _is_day(value: Any) -> bool:
+    """Exactly YYYY-MM-DD: days are compared as strings, so another ISO spelling is not one."""
+    parsed = parse_day_key(value) if isinstance(value, str) else None
+    return parsed is not None and parsed.isoformat() == value
+
+
+def _pacific_day(instant: datetime) -> str:
+    return instant.astimezone(PACIFIC).strftime("%Y-%m-%d")
 
 
 # ── Validation ──────────────────────────────────────────────────────────────────────────
@@ -129,7 +147,7 @@ def _validate_modes(modes: Any, where: str, history_fields: bool) -> list[str]:
             errors.append(f"{where}.{key}: since and prev come together")
         if spec.history and since is None:
             errors.append(f"{where}.{key}: since and prev are required")
-        if since is not None and (not isinstance(since, str) or parse_day_key(since) is None):
+        if since is not None and not _is_day(since):
             errors.append(f"{where}.{key}: since must be a YYYY-MM-DD day")
         if prev is not None and not _one_of(prev, spec.modes):
             errors.append(f"{where}.{key}: prev {prev!r} is not one of {sorted(spec.modes)}")
@@ -153,30 +171,25 @@ def _validate_settings(doc: Mapping[str, Any], where: str, history_fields: bool)
     return errors
 
 
-def _scheduled_narrative_mode(settings: Mapping[str, Any]) -> str:
-    """The narrative mode a SCHEDULED run gets under these settings: `off` while all AI is off, or
-    the scheduled master is off and the narratives are not excepted; else the key's own mode."""
+def _switches_stop_narratives(settings: Mapping[str, Any]) -> bool:
+    """True when a switch, not a mode, stops every scheduled narrative."""
     if settings.get("all_ai") == cat.OFF:
-        return cat.OFF
+        return True
     profile = cat.PROFILES[settings["profile"]]
-    exceptions = settings.get("exceptions", profile.exceptions)
     master = settings.get("scheduled_ai_except_extractors", profile.scheduled_ai_except_extractors)
-    if master == cat.OFF and cat.COACH_NARRATIVES not in exceptions:
-        return cat.OFF
-    entry = (settings.get("modes") or {}).get(cat.COACH_NARRATIVES)
-    return entry["mode"] if entry else profile.modes[cat.COACH_NARRATIVES]
+    return master == cat.OFF and cat.COACH_NARRATIVES not in settings.get("exceptions", profile.exceptions)
 
 
 def _validate_history(doc: Mapping[str, Any]) -> list[str]:
     """The cross-field rules that keep a past day answerable. Runs on otherwise valid documents."""
     errors = []
     modes = doc.get("modes") or {}
-    changed = _scheduled_narrative_mode(doc) != _scheduled_narrative_mode({"profile": cat.DEFAULT_PROFILE})
+    changed = cat.PROFILES[doc["profile"]].modes[cat.COACH_NARRATIVES] != cat.PROFILES[cat.DEFAULT_PROFILE].modes[cat.COACH_NARRATIVES]
     if changed and cat.COACH_NARRATIVES not in modes and doc.get("all_ai") != cat.OFF:
-        errors.append(f"modes.{cat.COACH_NARRATIVES} is required: this document changes the narratives, so it must say since when")
+        errors.append(f"modes.{cat.COACH_NARRATIVES} is required: this profile changes the narratives, so it must say since when")
     until = _instant(doc["until"]) if doc.get("until") else None
     if until is not None:
-        last = until.astimezone(PACIFIC).strftime("%Y-%m-%d")
+        last = _pacific_day(until)
         errors += [f"modes.{key}: since is after until" for key, entry in modes.items() if (entry.get("since") or "") > last]
     return errors
 
@@ -214,6 +227,10 @@ def validate(doc: Any) -> list[str]:
         missing = [f for f in _CHANGE_REQUIRED if not isinstance(change.get(f), str) or not change.get(f)]
         if missing:
             errors.append(f"change is missing {missing}")
+        elif doc.get("all_ai") != cat.OFF and _instant(change["made_at"]) is None:
+            errors.append("change.made_at must be an ISO-8601 instant with an offset")
+    if doc.get("switches_since") is not None and doc.get("all_ai") != cat.OFF and not _is_day(doc["switches_since"]):
+        errors.append("switches_since must be a YYYY-MM-DD day")
     return errors or _validate_history(doc)
 
 
@@ -266,7 +283,22 @@ def _extended(entries: tuple, day: str, value: str) -> tuple:
     return entries if entries[-1][1] == value else entries + ((day, value),)
 
 
-def _settings_state(settings: Mapping[str, Any], source: str) -> State:
+def _switched_off(entries: tuple, day: str) -> tuple:
+    """`entries` up to `day`, then `off`: what a switch leaves of a mode's history."""
+    return tuple(e for e in entries if e[0] < day) + ((day, cat.OFF),)
+
+
+def _switch_day(settings: Mapping[str, Any], latest: str) -> str:
+    """The first day the document's switches hold, never after `latest` (they are already in force)."""
+    given = settings.get("switches_since")
+    if _is_day(given):
+        return min(str(given), latest)
+    made_at = _instant(str((settings.get("change") or {}).get("made_at") or ""))
+    return min(_pacific_day(made_at), latest) if made_at is not None else latest
+
+
+def _settings_state(settings: Mapping[str, Any], source: str, latest: str = "") -> State:
+    """One settings block as a state. `latest` is the last day its switches can have begun."""
     profile = cat.PROFILES[settings["profile"]]
     history: dict[str, tuple] = {}
     entries = settings.get("modes") or {}
@@ -278,12 +310,9 @@ def _settings_state(settings: Mapping[str, Any], source: str) -> State:
             history[key] = (("", entry["prev"]), (entry["since"], entry["mode"]))
         else:
             history[key] = (("", entry["mode"]),)
-    narratives = history[cat.COACH_NARRATIVES]
-    scheduled = _scheduled_narrative_mode(settings)
-    if len(narratives) == 1 and settings.get("all_ai") == cat.OFF:  # an undated emergency document
-        made_at = _instant(str((settings.get("change") or {}).get("made_at") or ""))
-        if made_at is not None:
-            narratives = (*narratives, (made_at.astimezone(PACIFIC).strftime("%Y-%m-%d"), scheduled))
+    scheduled = history[cat.COACH_NARRATIVES]
+    if _switches_stop_narratives(settings):
+        scheduled = _switched_off(scheduled, _switch_day(settings, latest))
     return State(
         profile=settings["profile"],
         all_ai=settings.get("all_ai", cat.ON),
@@ -292,7 +321,7 @@ def _settings_state(settings: Mapping[str, Any], source: str) -> State:
         exceptions=tuple(settings.get("exceptions", profile.exceptions)),
         standing_exceptions=tuple(cat.STANDING_EXCEPTIONS),
         history=history,
-        scheduled_narratives=(*narratives[:-1], (narratives[-1][0], scheduled)),
+        scheduled_narratives=scheduled,
         source=source,
     )
 
@@ -309,12 +338,12 @@ def resolve(doc: Optional[Mapping[str, Any]], now: datetime) -> State:
     """
     if doc is None:
         return DEFAULT
-    before = _settings_state(doc, "parameter")
     until = _instant(doc["until"]) if doc.get("until") else None
+    before = _settings_state(doc, "parameter", latest=_pacific_day(min(now, until) if until else now))
     if until is None or now < until:
         return before
     after = _settings_state(doc["revert"], "revert")
-    expired_on = until.astimezone(PACIFIC).strftime("%Y-%m-%d")
+    expired_on = _pacific_day(until)
     return State(
         profile=after.profile,
         all_ai=after.all_ai,
@@ -353,9 +382,9 @@ def still_running(state: State, day: Optional[str] = None) -> dict[str, tuple]:
 
 
 def narrative_mode_in(state: State, day: Optional[str] = None) -> cat.NarrativeMode:
-    """What the coach-narrative mode in force on `day` means to the cadence predicates. While
-    a switch stops them and they are not excepted, a scheduled narrative is not written whatever the mode, so those days — and only those — answer with the `off` row.
-    """
+    """What the coach-narrative mode in force on `day` means to the cadence predicates. While a
+    switch stops them no scheduled narrative is written, whatever the mode, so those days, and only
+    those, answer with the `off` row."""
     return cat.NARRATIVE_MODES[_at(state.scheduled_narratives, day)]
 
 
@@ -384,7 +413,8 @@ def narrative_pauses_in(state: State) -> tuple:
 
 
 # ── The SSM read ────────────────────────────────────────────────────────────────────────
-_cache: dict[str, Any] = {"doc": None, "ts": 0.0, "reason": ""}
+#: `doc` is the last valid document and `read_at` when it was read; `ts` is the last attempt.
+_cache: dict[str, Any] = {"doc": None, "read_at": 0.0, "ts": 0.0, "reason": ""}
 _ssm = None
 _SSM_INIT_LOCK = threading.Lock()  # boto3 client CREATION is not thread-safe (budget_guard, #3419)
 
@@ -405,9 +435,9 @@ def _read() -> tuple[Optional[dict], str]:
         raw = _client().get_parameter(Name=PARAMETER)["Parameter"]["Value"]
     except ClientError as e:
         code = str((getattr(e, "response", None) or {}).get("Error", {}).get("Code") or "UnknownCode")
-        if code == "ParameterNotFound":
+        if code == ABSENT_REASON:
             logger.info("%s param=%s — using the default profile (%s)", ABSENT_MARKER, PARAMETER, cat.DEFAULT_PROFILE)
-            return None, "ParameterNotFound"
+            return None, ABSENT_REASON
         return None, _unreadable(f"ClientError.{code}", str(e))
     except Exception as e:  # noqa: BLE001 — the reader must never take a job down
         return None, _unreadable(f"Unexpected.{type(e).__name__}", str(e))
@@ -430,14 +460,24 @@ def _unreadable(reason: str, detail: str) -> str:
 
 
 def load() -> Optional[dict]:
-    """The validated parameter document, cached for five minutes; None when it is absent,
-    unreadable or invalid (callers then get the default profile)."""
+    """The document in force: the parameter's, cached for five minutes.
+
+    A failed read, or an invalid document, keeps the last valid one this process read, whatever it
+    says: an SSM error must not lift a stop, and neither must a mistyped edit. None (the default
+    profile) when the parameter does not exist, or when no valid document has been read yet.
+    """
     now = time.time()
-    if now - _cache["ts"] < _CACHE_TTL_S:
+    cold_failure = _cache["doc"] is None and _cache["reason"] not in ("", ABSENT_REASON)
+    if now - _cache["ts"] < (_COLD_RETRY_S if cold_failure else _CACHE_TTL_S):
         return _cache["doc"]
     doc, reason = _read()
-    _cache.update(doc=doc, reason=reason, ts=now)
-    return doc
+    if reason in ("", ABSENT_REASON):
+        _cache.update(doc=doc, read_at=now, reason=reason, ts=now)
+        return doc
+    _cache.update(reason=reason, ts=now)
+    if _cache["doc"] is not None:
+        logger.error("%s reason=%s age_s=%d param=%s", KEPT_MARKER, reason, now - _cache["read_at"], PARAMETER)
+    return _cache["doc"]
 
 
 def state(now: Optional[datetime] = None) -> State:
@@ -447,7 +487,7 @@ def state(now: Optional[datetime] = None) -> State:
 
 def _day(day: Any, now: datetime) -> str:
     """`day` (a date or YYYY-MM-DD) as a day key; the Pacific day of `now` when omitted."""
-    return now.astimezone(PACIFIC).strftime("%Y-%m-%d") if day is None else str(day)[:10]
+    return _pacific_day(now) if day is None else str(day)[:10]
 
 
 def mode(key: str, day: Any = None) -> str:

@@ -118,6 +118,35 @@ def test_all_ai_off_pauses_from_the_day_it_was_made_and_leaves_earlier_weeks_alo
     assert nc.paused(THU) and nc.is_narrative_day(MON) and not nc.paused(MON) and nc.is_narrative_day("2026-11-30")
 
 
+def test_a_switch_is_dated_by_its_own_day_and_an_undated_document_is_refused(profile):
+    """A mode set weeks ago and a switch thrown on Wednesday are two dates. Mutation: date the stop by the mode's `since`
+    and Monday, which ran, reads as paused."""
+    profile.write(document("weekly", since="2026-11-30", scheduled_ai_except_extractors="off", switches_since="2026-12-09"))
+    assert nc.is_narrative_day(MON) and not nc.paused(TUE) and nc.paused(THU) and nc.paused_since(THU) == "2026-12-09"
+    undated = document("off", since=TUE)
+    undated["change"]["made_at"] = "some time on Tuesday"
+    assert op.validate(undated), "a change with no usable instant must be refused"
+
+
+def test_a_pause_planned_for_a_later_day_changes_nothing_until_that_day(profile):
+    """Expected (the cadence a monitor reads) and refused (the gate a run meets) must turn on the same day."""
+    profile.write(document("off", since="2026-12-14"))
+    for day, paused in ((THU, False), (SUN, False), ("2026-12-14", True), ("2026-12-17", True)):
+        profile.set_day(day)
+        assert nc.paused(day) is paused and op.allowed("coach_narratives") is not paused
+        assert (nc.skip_while_paused(day, LOG, "synthetic") is not None) is paused
+    profile.set_day(THU)
+    assert nc.last_paused_day(THU) is None and not nc.standing_down(THU) and narrative_stop.stand_in(_Untouchable(), "x", None) is None
+
+
+def test_a_failed_read_does_not_lift_a_pause(profile, monkeypatch):
+    profile.write(document("off", since=TUE))
+    assert nc.paused(THU)
+    monkeypatch.setattr(profile, "get_parameter", MagicMock(side_effect=RuntimeError("synthetic outage")))
+    profile.set_day(THU)
+    assert nc.paused(THU)
+
+
 def test_an_expired_pause_keeps_its_days_and_resumes_by_itself(profile):
     doc = document("off", since=MON, until="2026-12-12T08:00:00Z", revert={"profile": "FULL"})
     profile.write(doc)

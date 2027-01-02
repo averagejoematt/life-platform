@@ -2,7 +2,7 @@
 
 `Profile` stands in for SSM with the reader's own code above it, so every document goes through the real validator: a
 document the reader would refuse makes the test fail here instead of silently testing the default profile. `set_day`
-freezes the reader's clock. No AWS client is built and no live clock is read.
+freezes the reader's clock and the Pacific day read through `common.pacific_time`. No AWS client is built and no live clock is read.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import json
 
 from ai import operating_profile as op
 from botocore.exceptions import ClientError
+from common.pacific_time import PACIFIC
 
 
 def document(mode="full", since="2026-03-02", prev="full", **fields):
@@ -40,7 +41,10 @@ class Profile:
                 return outer.now.astimezone(tz) if tz else outer.now.replace(tzinfo=None)
 
         monkeypatch.setattr(op, "datetime", Clock)
+        monkeypatch.setattr("common.pacific_time.pacific_today", lambda: outer.now.astimezone(PACIFIC).strftime("%Y-%m-%d"))
         monkeypatch.setattr(op, "_client", lambda: self)
+        for field, empty in (("doc", None), ("reason", ""), ("read_at", 0.0)):  # the reader keeps its last valid document:
+            monkeypatch.setitem(op._cache, field, empty)  # start with none, and leave none behind for the next test
         self._reset = lambda: monkeypatch.setitem(op._cache, "ts", 0.0)
         self._reset()
 
