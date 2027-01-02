@@ -213,12 +213,6 @@ def test_every_scheduled_model_calling_workflow_is_catalogued():
     assert not gaps, "the operating-profile catalogue and the workflows disagree:\n  " + "\n  ".join(gaps)
 
 
-def test_labels_derive_from_the_job_rows():
-    assert cat.labels_for("coach_memoir") == ("coach-memoir",)
-    assert "daily-brief" in cat.labels_for("coach_narratives") and "daily-brief" in cat.labels_for("daily_short_pieces")
-    assert {j.function for j in cat.jobs_for("privacy_classifier")} == set(cat.labels_for("privacy_classifier"))
-
-
 # ── planted cases: each check can fail ──────────────────────────────────────────────────
 def _job(**kw):
     base = {"name": "planted", "trigger": cat.SCHEDULED, "key": "chronicle", "function": "planted-fn", "schedule": "planted-fn"}

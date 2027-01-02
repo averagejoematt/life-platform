@@ -128,7 +128,7 @@ KEYS: dict[str, Key] = {
     "nutrition_review": _switch("the nutrition review"),
     "legacy_outbound": _switch("the daily debrief, Monday compass, weekly plate, monthly digest and partner email"),
     "owner_messaging": _switch("coach nudges and the scheduled check-in messages"),
-    "coach_vision": _switch("the weekly progress-photo read"),
+    "progress_photo_read": _switch("the weekly progress-photo read"),
     "extractors": _switch("note, journal, social and conversation extraction: unprocessed entries stay pending until it is on again"),
     "entry_reactions": _switch("the coach's short reaction to a journal entry or a post"),
     "availability_probe": _switch("the model availability ping"),
@@ -303,7 +303,7 @@ AI_JOBS: tuple = (
     _cron("coach-memoir", "coach_memoir", "coach-memoir"),
     _cron("coach-daily-reaction", "coach_daily_reaction", "coach-daily-reflection"),
     _cron("daily-brief.short-pieces", "daily_short_pieces", "daily-brief", scope=STAGE),
-    _cron("coach-vision", "coach_vision", "coach-vision"),
+    _cron("coach-vision", "progress_photo_read", "coach-vision"),
     # ── The Chronicle ───────────────────────────────────────────────────────────────────
     _cron("chronicle", CHRONICLE, "wednesday-chronicle"),
     _cron("chronicle.story-questions", CHRONICLE, "wednesday-chronicle", "wednesday-chronicle#StoryQuestionsMonday"),
@@ -409,7 +409,7 @@ _ROUTE_GROUPS: dict[Optional[str], str] = {
     "plan_grade": "charter.judge",
     "training_predraft": "charter.narrative",
     "legacy_outbound": "daily_debrief monthly_digest partner_email",
-    "coach_vision": "coach_vision",
+    "progress_photo_read": "coach_vision",
     "extractors": "conversation_enrichment journal_enrichment social_enrichment training_notes",
     "availability_probe": "bedrock_canary",
     "ask_canary": "website_ai.quality_canary",
@@ -439,7 +439,7 @@ _FEATURE_GROUPS: dict[str, str] = {
     "training_predraft": "charter_narrative",
     "legacy_outbound": "daily_debrief",
     "owner_messaging": "coach_nudge",
-    "coach_vision": "coach_vision",
+    "progress_photo_read": "coach_vision",
     "extractors": ("conversation_enrichment journal_enrichment social_enrichment training_notes"),
     "entry_reactions": "coach_diary_reaction coach_social_reaction",
     "sentinel_semantic": "coherence_semantic",
@@ -459,13 +459,3 @@ FEATURE_SHARED: dict[str, str] = {
     "plan_critics": "on-demand critics (owner_tools) and the nightly pre-draft's red team (training_predraft)",
     "charter_judge_gate": "the pull-request rubric gate: not profile-governed",
 }
-
-
-def jobs_for(key: str) -> tuple:
-    """Every job row a key governs."""
-    return tuple(job for job in AI_JOBS if job.key == key)
-
-
-def labels_for(key: str) -> tuple:
-    """The metering labels of a key's Lambda jobs: inside a Lambda the label is the function name."""
-    return tuple(sorted({job.function for job in jobs_for(key) if job.function}))

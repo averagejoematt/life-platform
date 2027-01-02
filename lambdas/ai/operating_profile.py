@@ -57,8 +57,6 @@ clock as arguments. Only `load` touches SSM.
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import json
 import logging
 import os
@@ -66,7 +64,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Iterator, Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import boto3
 from botocore.exceptions import ClientError
@@ -434,35 +432,13 @@ def mode(key: str, day: Any = None) -> str:
     return state(now).mode_on(key, _day(day, now))
 
 
-def allowed(key: str, trigger: Optional[str] = None) -> bool:
-    """True if a job governed by `key` may run now. `trigger` defaults to the current one."""
+def allowed(key: str, trigger: str = cat.SCHEDULED) -> bool:
+    """True if a job governed by `key` may run now under `trigger`."""
     now = datetime.now(timezone.utc)
-    return allowed_in(state(now), key, trigger or current_trigger(), _day(None, now))
+    return allowed_in(state(now), key, trigger, _day(None, now))
 
 
 def narrative_mode(day: Any = None) -> cat.NarrativeMode:
     """The coach-narrative mode in force on `day` (today when omitted), as the cadence predicates read it."""
     now = datetime.now(timezone.utc)
     return narrative_mode_in(state(now), _day(day, now))
-
-
-# ── The trigger of the current run ──────────────────────────────────────────────────────
-_TRIGGER: contextvars.ContextVar = contextvars.ContextVar("operating_profile_trigger", default=cat.SCHEDULED)
-
-
-def current_trigger() -> str:
-    """`scheduled` unless an on-demand entry point has said otherwise for this run."""
-    return _TRIGGER.get()
-
-
-@contextlib.contextmanager
-def as_trigger(trigger: str) -> Iterator[None]:
-    """Run a block under `trigger`. An on-demand entry point wraps its work in
-    `as_trigger("on_demand")` so the two master switches stay independent."""
-    if trigger not in cat.DECIDED_TRIGGERS:
-        raise ValueError(f"trigger must be one of {cat.DECIDED_TRIGGERS}, not {trigger!r}")
-    token = _TRIGGER.set(trigger)
-    try:
-        yield
-    finally:
-        _TRIGGER.reset(token)

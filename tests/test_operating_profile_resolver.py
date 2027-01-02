@@ -312,20 +312,7 @@ def test_a_future_since_takes_effect_on_its_day(monkeypatch):
     assert answers == [("full", True, False), ("off", False, True)]
 
 
-# ── the trigger of the current run, and the stop a caller sees ───────────────────────────
-def test_the_trigger_defaults_to_scheduled_and_is_scoped():
-    assert op.current_trigger() == cat.SCHEDULED
-    with op.as_trigger(cat.ON_DEMAND):
-        assert op.current_trigger() == cat.ON_DEMAND
-        with op.as_trigger(cat.SCHEDULED):
-            assert op.current_trigger() == cat.SCHEDULED
-        assert op.current_trigger() == cat.ON_DEMAND
-    assert op.current_trigger() == cat.SCHEDULED
-    with pytest.raises(ValueError):
-        with op.as_trigger("cron"):
-            pass
-
-
+# ── the stop a caller sees ───────────────────────────
 def test_a_profile_stop_is_a_budget_stop_to_existing_callers():
     assert issubclass(op.ProfilePaused, budget_guard.BudgetExceeded)
     with pytest.raises(budget_guard.BudgetExceeded):
