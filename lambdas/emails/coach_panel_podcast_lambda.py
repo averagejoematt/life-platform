@@ -100,7 +100,7 @@ def _chronicle_md(date_str: str) -> str | None:
 
 def _coach_latest(coach_id: str, until: str | None = None) -> dict | None:
     # #4536: `until` (the reviewed week's last day) bounds the read — a retry never reviews a later week's reads.
-    if narrative_stop.repointed():  # #6395 stage 1 (dark): the weekly public brief of the episode's own week, never older
+    if narrative_stop.reads_weekly_brief(until or pacific_today()):  # #6395 (dark), #6748 (paused): this week's brief, never older
         return narrative_stop.panel_read(table, coach_id, until or pacific_today())
     try:
         resp = table.query(

@@ -250,7 +250,7 @@ def test_lock_partition_is_classified_system_state():
 
 def test_lock_check_sits_before_fetch_profile_and_before_the_ai_pipeline_call():
     src = (REPO_ROOT / "lambdas" / "emails" / "daily_brief_lambda.py").read_text()
-    guard_at = src.index("if not acquire_daily_brief_lock(yesterday, _dry_run")
+    guard_at = src.index("not acquire_daily_brief_lock(yesterday, _dry_run")
     # Two `profile = fetch_profile()` sites exist: the regrade-mode one (its
     # own early-return branch, unaffected by this guard by design) and the
     # main-flow one. Anchor past the guard to find the main-flow one.

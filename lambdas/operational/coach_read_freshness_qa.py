@@ -36,11 +36,13 @@ def _day(v) -> int | None:
 
 
 def assess(dashboard) -> tuple[str, str]:
-    """('ok' | 'fail' | 'warn', message) for one `/api/coaching-dashboard` body.
+    """('ok' | 'fail' | 'warn' | 'paused', message) for one `/api/coaching-dashboard` body.
 
     'warn' = the payload cannot be judged (no coaches, or no newest day anywhere), never a silent green."""
     if not isinstance(dashboard, dict) or not isinstance(dashboard.get("coaches"), list) or not dashboard["coaches"]:
         return "warn", "coaching-dashboard served no coaches — the read freshness could not be judged"
+    if dashboard.get("regeneration_paused") is True and dashboard.get("regeneration_paused_reason") == "operating_mode":
+        return "paused", "the coach narratives are paused by the operating mode — no read is due, and the served ones carry their dates"
     if dashboard.get("regeneration_paused") is True:
         return "ok", "coach regeneration is paused — the board's mixed read days are the disclosed, expected state (#3252)"
     present = [c for c in dashboard["coaches"] if isinstance(c, dict) and not c.get("absent")]
@@ -79,4 +81,4 @@ def checks(check_cls, site_base_url, partition, timeout=15):
         return [check.warn(f"/api/coaching-dashboard fetch failed (fail-soft): {str(e)[:120]}")]
     verdict, msg = assess(body)
     print(f"[QA] COUNT coach_read_freshness: {msg}")
-    return [{"ok": check.ok, "fail": check.fail, "warn": check.warn}[verdict](msg)]
+    return [{"ok": check.ok, "fail": check.fail, "warn": check.warn, "paused": check.pause}[verdict](msg)]

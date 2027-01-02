@@ -516,6 +516,18 @@ def create_platform_lambda(
                 ],
             )
         )
+        # #6748: the operating profile (the mode of each AI capability, read by
+        # ai/operating_profile.py; unreadable resolves to today's behaviour). Its own
+        # statement, kept apart by the sid, with an exact ARN: appended to the one above it
+        # would GROW a statement holding `*:*` ARNs, which deploy/iam_additive_gate.py
+        # returns as OWNER-REQUIRED on every stack. A new exact statement is additive.
+        role.add_to_policy(
+            iam.PolicyStatement(
+                sid="OperatingProfileRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/operating-profile"],
+            )
+        )
 
     # ── Lambda Function ──
     # When using an existing role (from_role_arn), we must NOT pass dead_letter_queue

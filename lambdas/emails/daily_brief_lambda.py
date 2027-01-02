@@ -1336,40 +1336,14 @@ def _run_ai_coach_pipeline(
     # #4589: the long per-coach narratives are written twice a week (coach/narrative_cadence.py).
     # Off a narrative day the roster is empty — no orchestrator/Sonnet/gate call — and nothing
     # is held (no gate judged anything), so the short legacy training/nutrition note still runs.
-    from coach import narrative_cadence as _cadence
+    from coach import narrative_cadence as _cadence, narrative_run
 
-    # v2 roster: training seat retired — its _v2_text stays "" so renderers never show it.
-    _roster, _held_domains = _cadence.plan(
-        pacific_today(),
-        [
-            ("sleep", ai_calls.call_sleep_coach_v2, "Sleep"),
-            ("nutrition", ai_calls.call_nutrition_coach_v2, "Nutrition"),
-            ("mind", ai_calls.call_mind_coach_v2, "Mind"),
-            ("physical", ai_calls.call_physical_coach_v2, "Physical"),
-            ("glucose", ai_calls.call_glucose_coach_v2, "Glucose"),
-            ("labs", ai_calls.call_labs_coach_v2, "Labs"),
-            ("explorer", ai_calls.call_explorer_coach_v2, "Explorer"),
-        ],
-    )
+    _roster, _held_domains = _cadence.plan(pacific_today(), narrative_run.roster(ai_calls))
     if not _roster:
         logger.info(_cadence.skip_line(pacific_today()))
-    for _cid, _call_fn, _label in _roster:
-        try:
-            _raw = _call_fn(data, profile)
-            if isinstance(_raw, ai_calls.CoachHold):
-                # #966: deliberate gate hold — terminal. Render nothing for this
-                # domain AND suppress its legacy fallback below.
-                _held_domains.add(_cid)
-                logger.info(f"{_label} Coach V2 HELD by {_raw.reason} gate — terminal for this domain, legacy fallback skipped (#966)")
-                _raw = None
-            _result = _raw or ""
-            result[f"{_cid}_coach_v2_text"] = _result  # every roster id has its pre-declared key above
-            if _result:
-                logger.info(f"{_label} Coach V2: {_result[:80]}")
-            elif _cid not in _held_domains:
-                logger.info(f"{_label} Coach V2 returned None — will use legacy")
-        except Exception as e:
-            logger.warning(f"{_label} Coach V2 failed (non-blocking): {e}")
+    _roster = narrative_run.scheduled_roster(_roster, table, pacific_today(), dry_run=not persist, logger=logger)  # #6748: one at a time
+    for _cid, _text in narrative_run.run_roster(_roster, _held_domains, data, profile, ai_calls, logger).items():
+        result[f"{_cid}_coach_v2_text"] = _text  # every roster id has its pre-declared key above
 
     # #4188: the head coach's DAILY lead read for the coaching door — one budget-first Haiku
     # call over facts computed from this same `data`, every figure cited, fail-closed.
@@ -1528,9 +1502,16 @@ def lambda_handler(event, context):
             raise RuntimeError("daily-brief regrade: no profile found")
         return _regrade_handler(regrade_dates, profile)
 
+    from coach import narrative_run
+
+    _on_demand = narrative_run.requested(event)  # #6748: the coach narratives alone, for today — no email, no other write
+    _refused = (_on_demand and narrative_run.refusal(logger)) or None
+    if _refused:
+        return _refused
+
     demo_mode = event.get("demo_mode", False)
     # #2255: THE gate for every write below — demo_mode OR dry_run suppresses it.
-    _persist = dry_run.persistence_enabled(event, demo_mode)
+    _persist = dry_run.persistence_enabled(event, demo_mode) and not _on_demand
     logger.info("Daily Brief v2.82.0 starting..." + (" [DEMO MODE]" if demo_mode else ""))
 
     today = pacific_now().date()
@@ -1538,7 +1519,8 @@ def lambda_handler(event, context):
 
     # #2860 in-flight guard (daily_brief_lock.py) — claims a lease BEFORE
     # fetch_profile/any AI call, so a duplicate sync-invoke retry costs nothing.
-    if not acquire_daily_brief_lock(yesterday, _dry_run, _g={"table": table, "logger": logger}):
+    # #6748: an on-demand run is not a brief; it claims the day's roster instead (coach/narrative_run.py).
+    if not _on_demand and not acquire_daily_brief_lock(yesterday, _dry_run, _g={"table": table, "logger": logger}):
         logger.warning("[#2860] daily-brief %s dry_run=%s already in flight — skipping", yesterday, _dry_run)
         return {"statusCode": 200, "body": f"Daily brief for {yesterday} (dry_run={_dry_run}) already in flight — skipped"}
 
@@ -1548,7 +1530,7 @@ def lambda_handler(event, context):
     # by which time no lease survives. Only a completed-send record can answer
     # "this brief already went out". Skipped for dry runs (they send nothing to
     # replay) and for an operator's explicit {"force_send": true}.
-    if not _dry_run and not send_ledger.force_resend_requested(event):
+    if not _dry_run and not _on_demand and not send_ledger.force_resend_requested(event):
         if send_ledger.already_sent(table, "daily_brief", yesterday, logger=logger):
             logger.warning("[DIL-025] daily-brief %s was already sent — refusing to send it twice (pass force_send to override)", yesterday)
             return {"statusCode": 200, "body": f"Daily brief for {yesterday} already sent — skipped (replay guard)"}
@@ -1582,6 +1564,8 @@ def lambda_handler(event, context):
     except ImportError:
         _sick_brief_rec = None
 
+    if _sick_brief_rec and _on_demand:  # a sick day has no coaching, scheduled or asked for
+        return {"statusCode": 200, "skipped": "sick_day", "day": yesterday}
     if _sick_brief_rec:
         _sick_brief_reason = _sick_brief_rec.get("reason") or "sick day"
         logger.info(f"Sick day flagged for {yesterday} ({_sick_brief_reason}) — sending recovery brief")
@@ -1968,6 +1952,21 @@ def lambda_handler(event, context):
     # Phase 4: Labs + genome context
     data["labs_coaching_ctx"] = _labs_ctx
     data["genome_coaching_ctx"] = _genome_ctx
+
+    if _on_demand:
+        if not _daily_brief_ai_allowed():
+            return {"statusCode": 200, "skipped": "budget_tier"}
+        return narrative_run.run_on_demand(
+            data,
+            profile,
+            day=pacific_today(),
+            table=table,
+            ai_calls=ai_calls,
+            lambda_client_factory=boto3.client,
+            persist=dry_run.persistence_enabled(event, demo_mode),
+            force=event.get(narrative_run.FORCE_KEY) is True,
+            logger=logger,
+        )
 
     # AI calls (all optional — brief works without them). Gated by the explicit
     # budget_guard.allow("daily_brief_ai") check inside _run_ai_coach_pipeline

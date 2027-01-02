@@ -109,6 +109,7 @@ def brief(monkeypatch):
     monkeypatch.setattr(m.ai_calls, "call_training_nutrition_coach", MagicMock(return_value={"training": "t", "nutrition": "n"}))
     fake_boto = MagicMock()
     monkeypatch.setattr(m, "boto3", fake_boto)
+    monkeypatch.setattr(m, "table", MagicMock())
     monkeypatch.setattr(m, "_daily_brief_ai_allowed", lambda: True)
     from coach import lead_daily_read
 
@@ -159,6 +160,24 @@ def test_a_dry_run_on_a_narrative_day_still_never_fans_out(brief, monkeypatch):
     monkeypatch.setattr(m, "pacific_today", lambda: MONDAY)
     m._run_ai_coach_pipeline(**_KW, persist=False)
     assert _ensemble_invokes(fake_boto) == []
+
+
+def test_the_scheduled_stage_gives_way_to_a_running_request_and_the_short_pieces_still_run(brief, monkeypatch):
+    """#6748. Mutation: drop the `scheduled_roster` line in the brief and both rosters run at once."""
+    from coach import narrative_run
+    from narrative_mode_fakes import DayTable
+
+    m, fake_boto = brief
+    monkeypatch.setattr(m, "pacific_today", lambda: THURSDAY)
+    monkeypatch.setattr(m, "table", DayTable([]))
+    assert narrative_run.claim(m.table, THURSDAY, narrative_run.REQUEST, dry_run=False, logger=m.logger)
+    result = m._run_ai_coach_pipeline(**_KW)
+    for name in _V2:
+        getattr(m.ai_calls, name).assert_not_called()
+    assert _ensemble_invokes(fake_boto) == [] and result["sleep_coach_v2_text"] == ""
+    assert result["training_nutrition"] == {"training": "t", "nutrition": "n"}
+    narrative_run.release(m.table, THURSDAY, dry_run=False, logger=m.logger)
+    assert m._run_ai_coach_pipeline(**_KW)["sleep_coach_v2_text"] == "v2 text"
 
 
 # ── 3a. consumer: the ENSEMBLE#digest dead-man ────────────────────────────────

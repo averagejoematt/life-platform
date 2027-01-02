@@ -949,6 +949,11 @@ _GENERATION_PACKAGES = ("intelligence", "coach")
 
 _GENERATION_GET_ITEM_EXEMPT: dict = {
     (
+        "coach/narrative_pause_record.py",
+        "SK",
+    ): "#6748 the ask grader's own record of paused days — SYSTEM_STATE, so a restart never tombstones it; only dates are "
+    "read, and they feed a count of days, never a generated text",
+    (
         "coach/structured_resolver.py",
         "ingest_health_sk(source)",
     ): "#6408 the ER-01 INGEST_HEALTH sentinel under USER#system (system state: the phase machinery ignores the "

@@ -711,12 +711,11 @@ def _coaches(table, wk: Dict[str, Any], roster: Dict[str, str]) -> List[Dict[str
                 )
             )
             items = resp.get("Items", [])
-        if not items:
-            continue
         # Owner rulings 2026-11-03/06: the public chronicle reads the same publication decision the public API does. A
         # coach text whose sources are not all publishable never reaches a public writer, and the entry reads the same
         # whether the text was withheld or never written (no count, no mark).
         latest = next((i for i in items if narrative_provenance.is_publishable(i)), None)
+        latest = narrative_stop.stand_in(table, cid, latest, start=wk["start"], end=wk["end"]) or latest  # #6748: a paused week
         if latest is None:
             continue
         out.append(

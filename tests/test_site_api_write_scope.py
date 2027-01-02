@@ -185,6 +185,8 @@ _NAMED_NOT_READ = {
     "EVALRET#": "experiment/eval_retention.retain() is a WRITE (fail-soft); fetch() is the eval-harvest's, never a route's",
     "PERSONA#": "named as a classification prefix (narrative_publication.NARRATIVE_PK_PREFIXES, pk_census); no public read",
     "PROGRESS_LINK#": "the progress viewer's one-time nonce, a conditional PutItem; never read",
+    "SYSTEM#narrative-pauses": "the ask grader's record of paused days (#6748); only coach_prediction_evaluator's own "
+    "lambda_handler calls narrative_pause_record.record(), and no route calls that handler",
 }
 
 # OBSERVED, 2026-11-15 (see above). Opaque ids are written as their family.

@@ -79,9 +79,10 @@ import boto3
 from ai import voice_fidelity_core as vfc
 from boto3.dynamodb.conditions import Key
 from common.numeric import floats_to_decimal  # bundled shared module: canonical float->Decimal (#1207)
+from common.pacific_time import pacific_today
 from experiment.phase_filter import with_phase_filter  # ADR-058 — called with include_pilot=True here (see the docstring, #3615)
 
-from coach import persona_registry
+from coach import narrative_cadence, persona_registry
 
 logger = logging.getLogger("voice-fidelity-harness")
 logger.setLevel(logging.INFO)
@@ -307,6 +308,11 @@ def _load_cumulative_judgments(coach_ids):
 
 def lambda_handler(event, context=None):
     event = event or {}
+
+    # #6748: no new narrative is written during a pause, so a run would judge passages it has already judged.
+    paused = narrative_cadence.skip_while_paused(pacific_today(), logger, "voice-fidelity-harness")
+    if paused:
+        return paused
 
     # Tier gate: a monthly luxury metric — first thing paused (same cutoff as the
     # inter-coach dispute). Fail-open: an SSM blip must not silently starve the run.

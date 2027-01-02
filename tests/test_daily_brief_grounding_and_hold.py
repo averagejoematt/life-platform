@@ -271,6 +271,7 @@ def _mock_brief_ai(monkeypatch, m, v2_returns=None):
     # Fresh dict per test — the pipeline mutates it when a domain is held.
     monkeypatch.setattr(m.ai_calls, "call_training_nutrition_coach", MagicMock(return_value=dict(_LEGACY_TN)))
     monkeypatch.setattr(m, "boto3", MagicMock())
+    monkeypatch.setattr(m, "table", MagicMock())
     monkeypatch.setattr(m, "_daily_brief_ai_allowed", lambda: True)
 
 

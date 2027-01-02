@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 // Dynamic import after loader registration (the
 // reference_site_js_test_and_build_pairs gotcha — a static import would resolve
 // the graph before the "/assets/…" resolver exists).
-const { coachAsOf, regenerationPaused, ensembleFallback, weeklyAsOf, datableTensions } = await import("../../site/assets/js/coach_asof.js");
+const { coachAsOf, regenerationPaused, pausedByMode, refreshPaused, ensembleFallback, weeklyAsOf, datableTensions } = await import("../../site/assets/js/coach_asof.js");
 
 const SITE_JS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "site", "assets", "js");
 
@@ -254,4 +254,20 @@ test("coaching.js consumes the shared module — no drifted local redefinition",
   assert.ok(src.includes('from "/assets/js/coach_asof.js"'), "coaching.js must import coach_asof.js");
   assert.ok(!/function\s+coachAsOf\s*\(/.test(src), "coaching.js must not redefine coachAsOf locally");
   assert.ok(!/function\s+regenerationPaused\s*\(/.test(src), "coaching.js must not redefine regenerationPaused locally");
+});
+
+/* ── #6748: a pause by the operating mode names no budget guard ──────────── */
+
+test("the operating mode drops the guard from the copy and keeps the date", () => {
+  assert.match(coachAsOf(new Date().toISOString(), true, 10, true), /^as of \w+ \d+ · Day 10 — refresh paused$/);
+  assert.equal(coachAsOf("", true, null, true), "refresh paused");
+  assert.equal(refreshPaused(), "refresh paused (budget guard)"); // omitted = the wording that always rendered
+});
+
+test("only the exact reason on a paused payload reads as the operating mode", () => {
+  const mode = { regeneration_paused: true, regeneration_paused_reason: "operating_mode" };
+  assert.equal(pausedByMode(mode), true);
+  for (const other of [null, {}, { regeneration_paused: true }, { ...mode, regeneration_paused: false }, { ...mode, regeneration_paused_reason: "budget" }]) {
+    assert.equal(pausedByMode(other), false);
+  }
 });

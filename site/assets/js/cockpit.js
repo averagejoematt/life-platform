@@ -36,6 +36,7 @@ import { momentsIndex, shareMount } from "/assets/js/share.js"; // #404 moment p
 import { preStart, GENESIS_ISO } from "/assets/js/coach_popover.js"; // #931 pre-start countdown · #1088 scrub-floor fallback
 import { cohortAheadPercent } from "/assets/js/cohort_math.js"; // #1820 — direction-aware cohort percentile
 import { BRIEF_LINE_KICKER } from "/assets/js/daily_line.js"; // #1995 — the one honest label for the morning brief's daily line
+import { pausedByMode, refreshPaused } from "/assets/js/coach_asof.js";
 import { coachPayloadRead, deterministicPillarRead, isDark } from "/assets/js/absence_read.js"; // #2388 — real payload fields + no trend verb on a dark source
 import { mountOrientStrip } from "/assets/js/orient.js"; // #4182 — the one-line newcomer strip (replaces the PG-02 card)
 import { mountMorningNoteBox } from "/assets/js/morning_note_box.js"; // #4189 — the owner-only four-word box
@@ -228,11 +229,11 @@ function writtenStamp(iso) {
 // pillar's coach read. budget_guard (ADR-063/125) can pause a coach's
 // narrative regeneration at tier >= 2 — when it does, a served read can be a
 // HELD read from before the pause, not today's, and the cockpit must say so.
-function pillarAsOf(iso, paused) {
+function pillarAsOf(iso, paused, byMode) {
   const d = iso ? new Date(iso) : null;
   const valid = d && !isNaN(d.getTime());
   const date = valid ? d.toLocaleDateString("en-US", { timeZone: PT, month: "short", day: "numeric" }) : "";
-  if (paused) return date ? `as of ${date} — refresh paused (budget guard)` : "refresh paused (budget guard)";
+  if (paused) return date ? `as of ${date} — ${refreshPaused(byMode)}` : refreshPaused(byMode);
   if (valid && (Date.now() - d.getTime()) / 36e5 > 48) return `as of ${date} — next refresh pending`;
   return "";
 }
@@ -609,7 +610,7 @@ async function loadPillarRead(key) {
     confidence = r.confidence;
     // #802: disclose only when it's noteworthy — the budget guard paused this
     // coach's regeneration, or the served read is >48h old (see pillarAsOf()).
-    asOf = pillarAsOf(data.generated_at, !!data.regeneration_paused);
+    asOf = pillarAsOf(data.generated_at, !!data.regeneration_paused, pausedByMode(data));
   } catch (e) { /* fall through to the deterministic read */ }
 
   const pFall = state.pillars[key] || {};

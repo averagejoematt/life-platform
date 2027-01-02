@@ -55,10 +55,13 @@ def _narratives_retired(today_str) -> bool:
     """#6408: True on and after ``narrative_cadence.RETIRED_ON``. Then no new method 1 call is filed and the pending
     corpus only drains, so its composition says nothing about grading health: the evaluator stops emitting
     GradableShare and prediction-gradable-share-low (treat_missing NOT_BREACHING) stands down. grading-stalled, which
-    also resets on a method 2 resolution, keeps watching. Unknown (an import or parse failure) is False: emit as before."""
+    also resets on a method 2 resolution, keeps watching. Unknown (an import or parse failure) is False: emit as before.
+
+    #6748: also True while the narratives ``standing_down`` (a reversible pause, and the days after it until the first
+    narrative). The same gauge for the same reason; it resumes with the narratives."""
     try:
         from coach import narrative_cadence
 
-        return narrative_cadence.retired(today_str)
+        return narrative_cadence.retired(today_str) or narrative_cadence.standing_down(today_str)
     except Exception:  # noqa: BLE001
         return False

@@ -111,6 +111,20 @@ def _due_dates(now_utc):
     return [d for d in dates if d.isoformat() >= EXPERIMENT_START_DATE]
 
 
+def _pause_note(now_utc) -> str:
+    """Why no new cycle is coming, on a day the coach narratives stand down (#6748); "" on any other day. Days before
+    the pause keep their own due dates (`is_narrative_day` answers for the day it is asked about), so a hole from
+    before it is still reported."""
+    from common.pacific_time import PACIFIC
+
+    day = now_utc.astimezone(PACIFIC).date()
+    if not narrative_cadence.standing_down(day):
+        return ""
+    if not narrative_cadence.paused(day):
+        return f"the coach narratives resumed after {narrative_cadence.last_paused_day(day)}; the first is not due yet"
+    return f"the coach narratives are paused (since {narrative_cadence.paused_since(day) or 'an unrecorded day'})"
+
+
 def _present_cycles(table, first, last):
     """The CYCLE# dates present in [first, last], from one paginated Query."""
     found = set()
@@ -137,7 +151,11 @@ def check_ensemble_digest_liveness(table, check_cls, partition, pt_now):
     c = check_cls("ensemble_digest:cycle_rows", "Data Freshness", partition)
     now_utc = pt_now().astimezone(timezone.utc)
     due = _due_dates(now_utc)
+    pause_note = _pause_note(now_utc)
     if not due:
+        if pause_note:  # #6748: paused on purpose, and it will resume: shown as paused, never as green
+            c.pause(f"no ensemble-digest cycle is due: {pause_note}")
+            return [c]
         if narrative_cadence.retired(now_utc.astimezone(timezone.utc).date()):  # #6408: retired on purpose, not a hole
             c.ok(f"no ensemble-digest cycle is due: the coach narratives were retired on {narrative_cadence.RETIRED_ON}")
         else:
@@ -154,7 +172,11 @@ def check_ensemble_digest_liveness(table, check_cls, partition, pt_now):
 
     missing = [d.isoformat() for d in due if d.isoformat() not in present]
     if not missing:
-        c.ok(f"ENSEMBLE#digest has a CYCLE# row for each of the last {len(due)} due cycle(s) ({due[-1]} .. {due[0]})")
+        landed = f"ENSEMBLE#digest has a CYCLE# row for each of the last {len(due)} due cycle(s) ({due[-1]} .. {due[0]})"
+        if pause_note:  # the cycles before the pause landed; none is due now
+            c.pause(f"{landed}; {pause_note}")
+        else:
+            c.ok(landed)
         return [c]
 
     newest_due = due[0].isoformat()

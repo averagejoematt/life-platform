@@ -60,6 +60,10 @@ ALLOWED_MENTIONS = {
     "lambdas/ai/budget_guard.py": "the band-2 cutoff",
     "lambdas/ai/model_routing.py": "the VISION-tier route",
     "scripts/ai_budget_ledger.py": "the per-feature budget row",
+    # #6748: the census of model-calling jobs must name every budget feature and every route, and this
+    # capability's feature and route carry the partition's name (the two rows above). It is a table: it
+    # imports nothing from the repo, so it cannot read a record. Its own key is `progress_photo_read`.
+    "lambdas/ai/operating_profile_catalogue.py": "the feature-to-switch and route-to-switch rows",
     "cdk/stacks/compute_stack.py": "the schedule + the absence alarm",
     "cdk/stacks/role_policies_compute.py": "the producing role (LeadingKeys-scoped write)",
     "cdk/stacks/role_policies.py": "the policy facade re-export",

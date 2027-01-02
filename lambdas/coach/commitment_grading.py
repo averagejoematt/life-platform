@@ -205,6 +205,7 @@ def evaluate(
     min_observations: int,
     expiry_multiplier: int,
     logger=None,
+    pauses=None,
 ) -> dict:
     """Grade every due commitment against the data of ITS OWN window.
 
@@ -213,6 +214,11 @@ def evaluate(
     "current" side of the comparison at the close of the commitment window and the
     "prior" side at roughly the day the commitment was made — which is the question the
     ledger claims to answer. Grading a July promise on September data was never that.
+
+    `pauses` (#6748) is this run's `narrative_pause_record.PauseRecord`. A metric-less ask lapses for want of a
+    coach's follow-up, so days on which the narratives were paused are not part of its age, and after a pause it
+    waits for its coach's next narrative. Every rule that reads the DATA (kept / broken / ungradeable) keeps its
+    own clock: a pause changes none of its evidence. None: no pause is considered.
 
     Returns the stats dict the handler surfaces and the dead-man reads:
     kept/broken/unresolved/ungradeable/pending plus `due_checkable` (the alarm's
@@ -255,7 +261,7 @@ def evaluate(
         if not (metric and direction):
             # No machine check — the coach owns following up. Expire stale ones so they
             # don't accumulate as forever-open (unchanged #532 behaviour).
-            if expired:
+            if expired and (pauses is None or pauses.lets_lapse(c, created_dt.date(), window_days * expiry_multiplier)):
                 update_status(c, STATUS_UNRESOLVED, "No machine-checkable action; window elapsed without coach follow-up.", today_str)
                 stats[STATUS_UNRESOLVED] += 1
                 stats["applied"][c.get("sk")] = STATUS_UNRESOLVED

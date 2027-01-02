@@ -7,7 +7,7 @@ import { sigil } from "/assets/js/sigils.js";
 import { portrait } from "/assets/js/portraits.js";
 import { esc, tryJSON, isBad, fmt, ttl, fig, figs, sec, empty, note, kvtable } from "/assets/js/evidence_shared.js";
 import { lineChart } from "/assets/js/charts.js";
-import { regenerationPaused } from "/assets/js/coach_asof.js";
+import { pausedByMode, regenerationPaused } from "/assets/js/coach_asof.js";
 import { weeklyCadenceLine } from "/assets/js/coach_today.js"; // #4188 — the weekly call says its cadence
 
 /* #4182 (owner ruling 2026-09-26): the cycle count is internal. The server's archival
@@ -53,12 +53,12 @@ export function boardDisagreements(tensions) {
    it from the roster, which shows names and nothing else, so the API's
    `content_day_span` is stated here rather than left implicit. Absent or
    single-day => nothing renders (absent-is-unknown, #1971). */
-function boardSpanNote(span, paused) {
+function boardSpanNote(span, paused, byMode) {
   if (!span || span.mixed !== true) return "";
   const lo = span.oldest_day_n, hi = span.newest_day_n;
   if (!Number.isInteger(lo) || !Number.isInteger(hi)) return "";
   const why = paused
-    ? " Narrative regeneration is paused by the budget guard, so the members that haven't refreshed keep their earlier day."
+    ? ` Narrative regeneration is paused${byMode ? "" : " by the budget guard"}, so the members that haven't refreshed keep their earlier day.`
     : " Each member refreshes on its own daily run.";
   return `<p class="rd-meta label">The reads below were not all written on the same day — they span Day ${esc(lo)} to Day ${esc(hi)} of the experiment.${why}</p>`;
 }
@@ -75,6 +75,9 @@ export async function renderBoard(d) {
   // gating reader-truth judge on /method/board/ on 2026-08-27. Same helper, same copy,
   // same absent-is-unknown discipline as every other coach dateline on the site.
   const regenPaused = regenerationPaused(d);
+  // #6748: the operating mode pauses the coaches' own reads; the integrator's weekly read keeps its schedule.
+  const byMode = pausedByMode(d);
+  const chairPaused = regenPaused && !byMode;
   // #4188/#4163: the dateline states the WRITER's cadence in words — "The integrator's
   // read is weekly — written Mondays; this one is from Monday Sep 21, Day 16." — so a
   // Monday read on a Friday reads as the week's call, not as today's. It keeps the day
@@ -83,7 +86,7 @@ export async function renderBoard(d) {
   // piece of it kept.
   const cadence = weeklyCadenceLine(wp.generated_at, wp.as_of_day_n);
   const chairStamp = cadence
-    ? `<p class="board-asof label${regenPaused ? " rd-paused" : ""}">${esc(cadence)}${regenPaused ? " New reads are paused by the budget guard." : ""}</p>`
+    ? `<p class="board-asof label${chairPaused ? " rd-paused" : ""}">${esc(cadence)}${chairPaused ? " New reads are paused by the budget guard." : ""}</p>`
     : "";
   const chair = wp.text && !isBad(wp.text)
     ? `<div class="rd-obs"><p class="board-kicker label">the integrator's weekly read · ${esc(wp.coach_name || "")}</p>${chairStamp}<p class="rd-primary">${esc(wp.text)}</p></div>`
@@ -91,7 +94,7 @@ export async function renderBoard(d) {
   const roster = coaches.length
     ? `<div class="coach-grid">${coaches.map((c) => `<button class="coach coach-pick" data-coach="${esc(c.coach_id)}" data-name="${esc(c.name)}" data-title="${esc(c.title || "")}" style="--coach:${/^#|rgb/.test(c.color || "") ? c.color : "var(--ember)"}"><span class="coach-badge">${portrait(c, { title: "", size: 24 }) || sigil(c, { title: "" })}<span class="sr-only">${esc(c.initials || (c.name || "?").slice(0, 2))}</span></span><div><h3 class="coach-name">${esc(c.name)}</h3><p class="coach-title label">${esc(c.title || "")}</p></div></button>`).join("")}</div>`
     : empty("The expert board is being assembled.");
-  return chair + disagreements + sec("The experts — pick one to read their take", boardSpanNote(d.content_day_span, regenPaused) + roster) +
+  return chair + disagreements + sec("The experts — pick one to read their take", boardSpanNote(d.content_day_span, regenPaused, byMode) + roster) +
     `<div class="coach-read" data-board-read></div>` +
     note("A board of named AI characters who each read the data differently. Interpretation, not instruction.");
 }

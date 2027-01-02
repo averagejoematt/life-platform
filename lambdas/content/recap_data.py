@@ -785,7 +785,8 @@ def coach_line(table, date: str, beat: str = "", *, coach_order=None) -> tuple:
     from coach import audience_guard, narrative_stop
 
     order = coach_order if coach_order is not None else card_coach_order(beat)
-    read_rows = _brief_reads if narrative_stop.repointed() else _coach_outputs  # #6395 stage 1 (built dark)
+    # #6395 stage 1 (built dark); #6748: also while the narratives are paused on the card's own day
+    read_rows = _brief_reads if narrative_stop.reads_weekly_brief(date) else _coach_outputs
     failed = False
     for coach_id in order:
         rows, ok = read_rows(table, coach_id, date)

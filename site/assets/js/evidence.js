@@ -17,6 +17,7 @@ import { initTheme } from "/assets/js/theme.js";
 import { stampGenesis } from "/assets/js/coach_popover.js"; // #949 — the cross-site Day-N anchor / pre-start countdown
 import { domainIcon } from "/assets/js/icons.js";
 import { mountAsk } from "/assets/js/ask.js";
+import { pausedByMode, refreshPaused } from "/assets/js/coach_asof.js";
 import { esc, getJSON, tryJSON, isBad, sec, empty, note } from "/assets/js/evidence_shared.js";
 import { indexRegistry, resolveSlugFromPath } from "/assets/js/evidence_router.js";
 import { enhanceProvenance } from "/assets/js/provenance_popover.js";
@@ -60,11 +61,11 @@ const DOOR = PAGE_DATA.door || window.__ARCHIVE_DOOR__ || "evidence";
 // #802 (R22-CONTENT-03): honest "refresh paused" disclosure for a coach's
 // analysis, disclosed only when it's noteworthy — budget_guard paused this
 // coach's regeneration (tier >= 2), or the served read is >48h old.
-function coachRefreshNote(generatedAt, paused) {
+function coachRefreshNote(generatedAt, paused, byMode) {
   const d = generatedAt ? new Date(generatedAt) : null;
   const valid = d && !isNaN(d.getTime());
   const date = valid ? d.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }) : "";
-  if (paused) return date ? `written ${date} — refresh paused (budget guard)` : "refresh paused (budget guard)";
+  if (paused) return date ? `written ${date} — ${refreshPaused(byMode)}` : refreshPaused(byMode);
   if (valid && (Date.now() - d.getTime()) / 36e5 > 48) return `written ${date} — next refresh pending`;
   return "";
 }
@@ -98,7 +99,7 @@ const WIRE = {
       // (third person about the experiment, audience-guarded server-side). Never fall
       // back to `an.analysis`: that is the coaching register, written TO Matthew.
       const analysis = an && an.public_read; const ms = (tl && tl.milestones) || [];
-      const refreshNote = an ? coachRefreshNote(an.generated_at, !!an.regeneration_paused) : "";
+      const refreshNote = an ? coachRefreshNote(an.generated_at, !!an.regeneration_paused, pausedByMode(an)) : "";
       out.innerHTML = `<div class="coach-detail"><p class="dx-kicker label">${esc(title)} · ${esc(name)}</p>` +
         (analysis && !isBad(analysis) ? `<p class="rd-prose">${esc(analysis)}</p>` : `<p class="rd-archive">${esc(name)}'s read posts here as data in their domain accrues.</p>`) +
         (refreshNote ? `<p class="rd-meta label">${esc(refreshNote)}</p>` : "") +

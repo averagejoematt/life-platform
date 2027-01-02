@@ -44,7 +44,7 @@ import { daysOverdue, lateWords } from "/assets/js/entry_age.js"; // #4219 — a
 import { summaryProvenanceHTML, trailCorrectionsHTML } from "/assets/js/summary_provenance.js"; // owner ruling 2026-11-03 — as-of, provenance, dated corrections
 import { rosterEntries, scorecardSeats, retiredSeatNote, rateText, rateWord } from "/assets/js/coach_roster.js"; // #3517 — the pre-start-gated roster mapping; #4215 retired seats apart
 import { callReasonText } from "/assets/js/scorecard_reason.js"; // #4220 — a graded call's reason in reader words
-import { coachAsOf, datableTensions, regenerationPaused, weeklyAsOf } from "/assets/js/coach_asof.js"; // #802/#1971/#2383 — the honest "as of / refresh paused" disclosure
+import { coachAsOf, datableTensions, pausedByMode, regenerationPaused, weeklyAsOf } from "/assets/js/coach_asof.js"; // #802/#1971/#2383 — the honest "as of / refresh paused" disclosure
 import { instantDayInWords } from "/assets/js/entry_age.js"; // #4182 sweep fix 2 — the lab-note card's date in words
 import { chooseTodaysRead, freshness, writtenStamp, weekCallLabel, sinceBanner, recordLine, glossesFor, pickAsk, writtenDay, calendarDay, isoWeekRange } from "/assets/js/coach_today.js"; // #4182/#4188 — one read, dated in words
 
@@ -591,7 +591,7 @@ async function renderToday(mount) {
     h += `<h2 class="ct-kicker label" id="ct-read-h">${kicker}</h2>` +
       `<p class="ct-who"><span class="ct-name">${esc(chosen.name || "")}</span>${_roleOf(chosen) ? ` <span class="ct-role label">· ${esc(_roleOf(chosen))}</span>` : ""}</p>` +
       `<p class="provenance"><span class="pv-src${readTier === "stale" ? " pv-stale" : ""}">${esc(writtenStamp(chosen.analysis_generated_at, now))}</span>` +
-      `${paused ? ` <span>· new reads are paused by the budget guard</span>` : ""}</p>` +
+      `${paused ? ` <span>· new reads are paused${pausedByMode(d) ? "" : " by the budget guard"}</span>` : ""}</p>` +
       `<p class="provenance ct-why"><span>${esc(pick.reason)}</span></p>` +
       `<div class="prose ct-text" data-verbatim><p>${esc(text)}</p></div>` +
       (chosen.lead ? "" : summaryProvenanceHTML(chosen, { cls: "ct" })) +
@@ -717,7 +717,7 @@ async function renderReadToday(read) {
       // 2026-08-27: `analysis_as_of_day_n` is the DAY the card's prose is about —
       // the frame the prose itself uses. Absent (an API deploy racing the site
       // deploy) renders exactly what rendered before the field existed.
-      const asOf = coachAsOf(c.analysis_generated_at, regenPaused, c.analysis_as_of_day_n);
+      const asOf = coachAsOf(c.analysis_generated_at, regenPaused, c.analysis_as_of_day_n, pausedByMode(d));
       h += `<li class="rd-card" data-coach="${esc(c.coach_id + "_coach")}" style="--coach:${esc(c.color || "")}"><button type="button" class="rd-btn">` +
         `<span class="sigil-md">${sigil(c, { title: "" })}</span><span class="rd-body">` +
         `<span class="rd-top"><span class="rd-dom label">${esc(String(c.title || c.coach_id))}</span><span class="rd-name">${esc(c.name || "")}</span></span>` +
@@ -928,11 +928,11 @@ async function renderByCoach(read, id) {
     //   3. the kicker drops "· this week" while paused — a held read is not this
     //      week's read, and saying so was the present-tense half of the same lie.
     const regenPaused = regenerationPaused(analysis);
-    const asOf = coachAsOf(analysis.generated_at, regenPaused, analysis.as_of_day_n);
+    const asOf = coachAsOf(analysis.generated_at, regenPaused, analysis.as_of_day_n, pausedByMode(analysis));
     h += `<section class="bc-read"><p class="dx-kicker label">their read on his ${esc(dom)}${regenPaused ? "" : " · this week"}</p>`;
     // #1397: asOf is escaped (it is plain text), so the "why is this paused" link is
     // appended OUTSIDE the esc() call — putting it inside would render as literal markup.
-    if (asOf) h += `<p class="bc-asof bc-dateline label">${esc(asOf)}${regenPaused ? ' <a href="/method/receipts/">See the live budget and the current tier →</a>' : ""}</p>`;
+    if (asOf) h += `<p class="bc-asof bc-dateline label">${esc(asOf)}${regenPaused && !pausedByMode(analysis) ? ' <a href="/method/receipts/">See the live budget and the current tier →</a>' : ""}</p>`;
     if (analysis.analysis) h += `<p class="bc-analysis dx-prose">${esc(analysis.analysis)}</p>`;
     if (analysis.key_recommendation) h += `<p class="bc-rec"><span class="label">the one thing</span> ${esc(analysis.key_recommendation)}</p>`;
     if (analysis.cross_domain_note) h += `<p class="bc-xnote label">cross-domain: ${esc(analysis.cross_domain_note)}</p>`;

@@ -6124,3 +6124,52 @@ REGISTRY_PROOFS.update(
         for field, observed in _SCALE_RULES_6683_OBSERVED.items()
     }
 )
+
+# #6748 — Core never reads the operating profile: only listed files (and the handlers of catalogued AI jobs) import the
+# reader or name its parameter, Core paths never do, and a Core handler with no model call has no call path into it.
+STRUCTURAL_HAND_PROOFS["structural::test_core_profile_independence.py"] = {
+    "gate_name": "test_core_profile_independence.py",
+    "command": "python3 -m pytest tests/test_core_profile_independence.py -q -p no:cacheprovider   # baseline 5 passed",
+    "mutation": (
+        "Two plants in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: a function appended that "
+        "lazily imports `ai.operating_profile` and calls `allowed` — M1 in lambdas/ingestion/whoop_lambda.py (a Core "
+        "ingestion handler), M2 in lambdas/emails/evening_nudge_lambda.py (a module that is neither Core nor a listed reader)."
+    ),
+    "observed": (
+        "2027-01-01, #6748 lane. BASELINE 4 passed (5 after the planted-tree case was added). M1 2 failed (the sweep names "
+        "['lambdas/ingestion/whoop_lambda.py'] as a Core reader; the call-graph rule names whoop-data-ingestion). M2 1 failed "
+        "(names ['lambdas/emails/evening_nudge_lambda.py'] as an unlisted reader). REVERTED passed, tree clean. The call-path "
+        "rule was NOT reached on its own in the real tree: two further plants, a reader call inside "
+        "coach.narrative_cadence.is_narrative_day and at ai.budget_guard module scope (both listed readers), left the file "
+        "green because no Core handler without a model call reaches either. That rule alone is proven on a planted tree "
+        "inside the test file."
+    ),
+    "scope": (
+        "Static imports of the reader (module-level, in-function, relative, and a literal importlib name) and string "
+        "constants naming the parameter, across lambdas/ mcp/ scripts/ deploy/ qa/ cdk/; call paths from every deployed Core "
+        "handler on the import-scoped call graph. NOT SEEN: an import through a computed name, a read of the parameter by a "
+        "name assembled at runtime, a reader outside those six roots, and a Core module handed a resolved mode as data."
+    ),
+    "proved_on": "2027-01-01",
+}
+
+# #6748 — a coach-narrative mode is reversible: no mode arms the one-way stop, and nothing deployed imports its close-out.
+STRUCTURAL_HAND_PROOFS["structural::test_operating_profile_never_retires.py"] = {
+    "gate_name": "test_operating_profile_never_retires.py",
+    "command": "python3 -m pytest tests/test_operating_profile_never_retires.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Two plants in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: M1 a function appended to "
+        "lambdas/emails/evening_nudge_lambda.py that lazily imports `close_coach_asks_6395`; M2 "
+        "`coach.narrative_stop.repointed` also answering True on a day the operating profile pauses."
+    ),
+    "observed": (
+        "2027-01-01, #6748 lane. BASELINE 2 passed. M1 1 failed, 1 passed (names ['lambdas/emails/evening_nudge_lambda.py']). "
+        "M2 1 failed, 1 passed (repointed() True under a paused mode). REVERTED 2 passed."
+    ),
+    "scope": (
+        "Static imports of the close-out in lambdas/ mcp/ scripts/, in any import form; the three predicates and the "
+        "close-out's own refusal under every mode, the scheduled master off and all AI off. NOT SEEN: an import through a "
+        "computed name, a subprocess call of the script, and deploy/, where the script itself lives."
+    ),
+    "proved_on": "2027-01-01",
+}
