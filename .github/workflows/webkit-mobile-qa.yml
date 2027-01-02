@@ -42,8 +42,9 @@
 # #1452 dial read is the only AWS call this workflow makes (#3277).
 #
 # #1452 — the QA-depth dial (SSM /life-platform/qa-level): this advisory run
-# fires only at standard/full; lean/off skip the sweep (logged, green). Fail-open
-# standard when the param is unreadable. Deploy-gating QA never reads the dial.
+# fires at standard, full AND lean; only off skips the sweep (logged, green). lean
+# trades away paid AI layers and this sweep has none (owner ruling 2027-01-01).
+# Fail-open standard when the param is unreadable. Deploy-gating QA never reads the dial.
 #
 # Cron: fixed UTC (repo convention — no DST drift). Tuesday 21:37 UTC — offset
 # from every taken slot (Sun 15:00, Mon 15:17, MWF 14:45, monthly 16:23, daily
@@ -95,10 +96,9 @@ jobs:
       - name: Read the QA-depth dial (#1452 — SSM /life-platform/qa-level, fail-open standard)
         id: dial
         run: |
-          # full|standard → run the weekly sweep as normal; lean|off → skip it
-          # (this run is advisory Actions-minutes spend, exactly what the dial
-          # trades away first). Unreadable/invalid = fail-open to standard,
-          # stated here in the log — never a silent default.
+          # full|standard|lean → run the weekly sweep as normal (it is deterministic, no
+          # AI spend for lean to save); off → skip it. Unreadable/invalid = fail-open to
+          # standard, stated here in the log — never a silent default.
           LEVEL=$(aws ssm get-parameter --name /life-platform/qa-level \
             --query Parameter.Value --output text 2>/dev/null || true)
           case "$LEVEL" in
@@ -108,13 +108,13 @@ jobs:
               echo "qa-level unreadable or invalid ('$LEVEL') — fail-open to standard (#1452)"
               LEVEL=standard ;;
           esac
-          if [ "$LEVEL" = "lean" ] || [ "$LEVEL" = "off" ]; then
+          if [ "$LEVEL" = "off" ]; then
             echo "qa-level=$LEVEL — weekly WebKit sweep SKIPPED (deploy-gating QA is exempt from the dial by design)"
           fi
           echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
 
       - name: Install Playwright + WebKit (the iOS Safari engine)
-        if: steps.dial.outputs.level == 'standard' || steps.dial.outputs.level == 'full'
+        if: steps.dial.outputs.level != 'off'
         # The one install step list for every visual-QA job (#4254). Same pinned Playwright as
         # the gating Chromium copies (CQ-01: a different version would make a red mean "engine
         # version", not "iOS Safari breakage"); pillow (#3353) stitches the tiled-screenshot
@@ -126,7 +126,7 @@ jobs:
 
       - name: Run WebKit mobile sweep (deterministic only — no AI, $0)
         id: sweep
-        if: steps.dial.outputs.level == 'standard' || steps.dial.outputs.level == 'full'
+        if: steps.dial.outputs.level != 'off'
         run: |
           START=$(date +%s)
           echo "start=$START" >> "$GITHUB_OUTPUT"

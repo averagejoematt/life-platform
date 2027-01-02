@@ -68,6 +68,8 @@ read the stack for routing.
 > via `slo-source-freshness`, `ingest-consecutive-failures-*`, the DLQ-depth alarms, and
 > the canary. Budget breaches page via an AWS Budget + cost-governor SSM tiers
 > (`life-platform-monthly-75`, $215 ceiling, ADR-133), not a CloudWatch alarm.
+> A second budget, `life-platform-account-spend-notices`, covers this account only and emails at two
+> fixed actual-spend marks (`ACCOUNT_SPEND_NOTICES_USD`, `cdk/stacks/core_stack.py`). It is a notice, not a control.
 
 **OAuth auth-death coverage (#1960).** `ingest-auth-unhealthy-24h` is the fleet-wide
 aggregate (dimensionless `LifePlatform/OAuth IngestAuthHealthy`, Min<1 over a
