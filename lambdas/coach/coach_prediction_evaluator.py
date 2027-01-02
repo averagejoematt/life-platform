@@ -379,6 +379,7 @@ def _evaluate_commitments(commitments, today_str, data_cache):
         min_observations=EWMA_MIN_OBSERVATIONS,
         expiry_multiplier=EXPIRY_MULTIPLIER,
         logger=logger,
+        stood_down=commitment_grading.stood_down_days(table, commitments, today_str, logger),  # #6748: a pause is not a lapse
     )
 
 

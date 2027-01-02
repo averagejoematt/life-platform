@@ -39,6 +39,18 @@ WHAT AN OFF DAY DOES
   anything — so the brief's short daily pieces run exactly as on a day the v2 pipeline
   returned nothing: the legacy 2-4-sentence training/nutrition note, the head coach's
   lead read (#4188), the Board of Directors line, the journal coach and the TL;DR.
+
+MODES (#6748)
+  The operating profile (`ai/operating_profile.py`) can write the narratives on Mondays only
+  (`weekly`) or not at all (`consolidated`, `on_demand`, `off`, or a switch that stops them).
+  Absent, unreadable or invalid, it answers `full`: the two days above, every day. Each
+  predicate here answers for the day it is ASKED about, with the mode in force on that day, so
+  a monitor judging last Thursday never judges it by today's mode.
+
+  A pause is reversible and `RETIRED_ON` is not: nothing in a mode sets, reads as, or implies
+  the one-way stop. Nothing is queued while paused. After one, the next narrative day writes
+  for its own date; until it has come, the coaches are `standing_down`, and consumers treat
+  those days like the pause they belong to.
 """
 
 from __future__ import annotations
@@ -61,6 +73,8 @@ RETIRED_ON: Optional[str] = None
 
 # What `fan_out_ensemble` reports when an off day skipped the fan-out.
 OFF_CADENCE_REASON = "off_cadence"
+# What a job of this key reports on a paused day (#6748). Never `narratives_retired`: a pause ends.
+PAUSED_REASON = "narratives_paused"
 
 
 def _as_date(day) -> date:
@@ -78,35 +92,88 @@ def retired(day, retired_on: Optional[str] = None) -> bool:
     return bool(when) and _as_date(day) >= _as_date(when)
 
 
+def _weekdays(day=None) -> tuple:
+    """The weekdays narratives are written on in the mode in force on `day` (today when omitted); `()` while paused.
+    The Full days are ``NARRATIVE_WEEKDAYS`` itself, so this constant stays the one definition of them."""
+    from ai import operating_profile, operating_profile_catalogue as cat
+
+    mode = operating_profile.narrative_mode(None if day is None else _as_date(day))
+    return NARRATIVE_WEEKDAYS if mode == cat.NARRATIVE_MODES[cat.FULL_MODE] else mode.weekdays
+
+
+def paused(day) -> bool:
+    """True when the mode in force on `day` writes no scheduled narrative. Reversible; never ``retired``."""
+    from ai import operating_profile
+
+    return operating_profile.narrative_mode(_as_date(day)).paused
+
+
+def last_paused_day(day) -> Optional[str]:
+    """The newest paused day on or before `day` (YYYY-MM-DD), or None when no pause is on record."""
+    from ai import operating_profile
+
+    key = _as_date(day).isoformat()
+    return max((min(last or key, key) for first, last in operating_profile.narrative_pauses() if first <= key), default=None)
+
+
+def paused_since(day) -> str:
+    """The first day of the pause `day` is in; "" when it is in none or its start is not on record."""
+    from ai import operating_profile
+
+    key = _as_date(day).isoformat()
+    return next((first for first, last in operating_profile.narrative_pauses() if first <= key <= (last or key)), "")
+
+
+def standing_down(day) -> bool:
+    """True on a paused day, and on the days after a pause until its first narrative day. No coach has written since
+    the pause on any of them, so none counts against a coach, an ask or a monitor."""
+    last = last_paused_day(day)
+    if last is None:
+        return False
+    d, resumed = _as_date(day), _as_date(last) + timedelta(days=1)
+    return not any(is_narrative_day(resumed + timedelta(days=i)) for i in range(min((d - resumed).days + 1, 7)))
+
+
+def skip_while_paused(day, logger, job: str) -> Optional[dict]:
+    """The result a job of this key returns on a paused day, before it reads or calls anything; None on any other day.
+    A normal return: nothing retries, and nothing reaches a dead-letter queue."""
+    if not paused(day):
+        return None
+    key = _as_date(day).isoformat()
+    logger.info(f"[coach-cadence] {job} skipped on {key}: the coach narratives are paused (since {paused_since(day) or 'unrecorded'})")
+    return {"statusCode": 200, "skipped": PAUSED_REASON, "since": paused_since(day), "day": key}
+
+
 def is_narrative_day(day) -> bool:
     """True when the long per-coach narratives are written on `day` (YYYY-MM-DD or date). Never on or after
-    ``RETIRED_ON``."""
-    return _as_date(day).weekday() in NARRATIVE_WEEKDAYS and not retired(day)
+    ``RETIRED_ON``, never on a paused day."""
+    return _as_date(day).weekday() in _weekdays(day) and not retired(day)
 
 
-def last_narrative_day(day) -> date:
-    """The most recent narrative day on or before `day`."""
+def _nearest(day, step: int, first: int) -> Optional[date]:
+    """The nearest day to `day` in direction `step` that its own mode makes a narrative day; None inside a pause."""
     d = _as_date(day)
-    for back in range(7):
-        cand = d - timedelta(days=back)
-        if cand.weekday() in NARRATIVE_WEEKDAYS:
+    for i in range(first, first + 7):
+        cand = d + timedelta(days=step * i)
+        if cand.weekday() in _weekdays(cand):
             return cand
-    raise ValueError("NARRATIVE_WEEKDAYS is empty")
+    return None
 
 
-def next_narrative_day(day) -> date:
-    """The first narrative day strictly after `day`."""
-    d = _as_date(day)
-    for ahead in range(1, 8):
-        cand = d + timedelta(days=ahead)
-        if cand.weekday() in NARRATIVE_WEEKDAYS:
-            return cand
-    raise ValueError("NARRATIVE_WEEKDAYS is empty")
+def last_narrative_day(day) -> Optional[date]:
+    """The most recent narrative day on or before `day`; None when the week to it holds none (a pause)."""
+    return _nearest(day, -1, 0)
+
+
+def next_narrative_day(day) -> Optional[date]:
+    """The first narrative day strictly after `day`; None when the week after it holds none (a pause)."""
+    return _nearest(day, 1, 1)
 
 
 def max_gap_days() -> int:
-    """The longest a written narrative can be the newest one (4 for Monday/Thursday)."""
-    days = sorted(set(NARRATIVE_WEEKDAYS))
+    """The longest a written narrative can be the newest one (4 for Monday/Thursday, 7 for Mondays only). A pause has
+    no cadence of its own, so it answers with the Full one: the days before it are still judged on that horizon."""
+    days = sorted(set(_weekdays() or NARRATIVE_WEEKDAYS))
     if not days:
         raise ValueError("NARRATIVE_WEEKDAYS is empty")
     gaps = [(days[(i + 1) % len(days)] - days[i]) % 7 or 7 for i in range(len(days))]
@@ -114,18 +181,26 @@ def max_gap_days() -> int:
 
 
 def describe() -> str:
-    """'Monday and Thursday' — the cadence in words, for logs and reader copy."""
-    names = [_WEEKDAY_NAMES[i] for i in sorted(set(NARRATIVE_WEEKDAYS))]
+    """'Monday and Thursday' — the cadence in words, for logs and reader copy. "on no day" while paused."""
+    names = [_WEEKDAY_NAMES[i] for i in sorted(set(_weekdays()))]
+    if not names:
+        return "on no day"
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def skip_line(day) -> str:
     """The one log line an off day writes — names the cadence, the last and next run."""
     d = _as_date(day)
+    if paused(d):
+        return (
+            f"[coach-cadence] {d.isoformat()}: the long per-coach narratives are paused (since {paused_since(d) or 'unrecorded'}, "
+            "#6748). No orchestrator/Sonnet/quality-gate call and no ensemble fan-out; the short daily pieces run as usual."
+        )
+    last, following = last_narrative_day(d), next_narrative_day(d)
     return (
         f"[coach-cadence] {d.isoformat()} ({_WEEKDAY_NAMES[d.weekday()]}) is not a narrative day — the long per-coach "
-        f"narratives are written {describe()} (#4589). Last written {last_narrative_day(d).isoformat()}, next "
-        f"{next_narrative_day(d).isoformat()}. No orchestrator/Sonnet/quality-gate call and no ensemble fan-out today; "
+        f"narratives are written {describe()} (#4589). Last written {last.isoformat() if last else 'before a pause'}, next "
+        f"{following.isoformat() if following else 'not scheduled'}. No orchestrator/Sonnet/quality-gate call and no ensemble fan-out today; "
         "the short daily pieces (training/nutrition note, lead read, BoD, journal, TL;DR) run as usual."
     )
 

@@ -31,12 +31,19 @@ function dayLabel(asOfDayN) {
   return Number.isInteger(asOfDayN) && asOfDayN > 0 ? `Day ${asOfDayN}` : "";
 }
 
-export function coachAsOf(generatedAt, paused, asOfDayN) {
+// #6748: the one place the pause wording is written. `byMode` is pausedByMode(payload)
+// below: the operating mode, not the budget guard, holds the reads, so the copy does
+// not name the guard. Omitted or false, it is the wording that has always rendered.
+export function refreshPaused(byMode) {
+  return byMode === true ? "refresh paused" : "refresh paused (budget guard)";
+}
+
+export function coachAsOf(generatedAt, paused, asOfDayN, byMode) {
   const d = generatedAt ? new Date(generatedAt) : null;
   const valid = d && !isNaN(d.getTime());
   const dateStr = valid ? d.toLocaleDateString("en-US", { timeZone: PT_TZ, month: "short", day: "numeric" }) : "";
   const stamp = [dateStr ? `as of ${dateStr}` : "", dayLabel(asOfDayN)].filter(Boolean).join(" · ");
-  if (paused) return stamp ? `${stamp} — refresh paused (budget guard)` : "refresh paused (budget guard)";
+  if (paused) return stamp ? `${stamp} — ${refreshPaused(byMode)}` : refreshPaused(byMode);
   if (valid && (Date.now() - d.getTime()) / 36e5 > 48) return `${stamp} — next refresh pending`;
   return stamp;
 }
@@ -51,6 +58,13 @@ export function coachAsOf(generatedAt, paused, asOfDayN) {
 // before the field existed.
 export function regenerationPaused(payload) {
   return !!payload && payload.regeneration_paused === true;
+}
+
+// #6748 — the pause comes from the operating mode, not the budget guard. The API adds
+// `regeneration_paused_reason: "operating_mode"` only in that case; absent (always, until
+// a mode pauses the reads) every surface renders what it rendered before.
+export function pausedByMode(payload) {
+  return regenerationPaused(payload) && payload.regeneration_paused_reason === "operating_mode";
 }
 
 // #2333 — the same honest reading, for the cross-coach ensemble digest.

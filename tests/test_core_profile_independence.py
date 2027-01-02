@@ -48,6 +48,7 @@ READERS = frozenset(
         "lambdas/ai/budget_guard.py",  # the allow() hook
         "lambdas/ai/bedrock_client.py",  # the chokepoint backstop
         "lambdas/coach/narrative_cadence.py",  # the cadence predicates
+        "lambdas/coach/narrative_run.py",  # may a person ask for the narratives in this mode
         "lambdas/coach/narrative_stop.py",  # which row the narrative consumers read
         "lambdas/web/site_api_coach_narrative.py",  # the public "refresh paused" disclosure
         "scripts/operating_profile.py",  # the plan / apply / status command

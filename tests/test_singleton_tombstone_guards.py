@@ -949,6 +949,12 @@ _GENERATION_PACKAGES = ("intelligence", "coach")
 
 _GENERATION_GET_ITEM_EXEMPT: dict = {
     (
+        "coach/commitment_grading.py",
+        "ROLLUP_SK",
+    ): "#6748 the ask grader's own record of paused days (stood_down_days + as_of on its rollup row) — asks are graded "
+    "across phases (fetch_pending), so their age is too; only dates are read, none older than the oldest open ask is "
+    "used, and they feed a count of days, never a generated text",
+    (
         "coach/structured_resolver.py",
         "ingest_health_sk(source)",
     ): "#6408 the ER-01 INGEST_HEALTH sentinel under USER#system (system state: the phase machinery ignores the "

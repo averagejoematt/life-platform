@@ -29,6 +29,12 @@ dropped-item counts never do. Nothing from the narrative store (``OUTPUT#``, ``L
 only the row it reads changes. ``derived_from`` names no call: the reading rests on the observation table, never on a
 graded call, so a later grade correction cannot make it stale.
 
+A PAUSE IS NOT THE STOP (#6748). The operating profile can pause the narratives, and a pause ends. ``repointed()``
+never reads it. ``reads_weekly_brief(day)`` and ``stand_in`` are what a pause adds: a week-bounded reader takes the
+brief of its week, and a "latest read" takes the newer of the last narrative and the brief, each under its own date.
+The last narrative therefore stays readable until something newer exists, and a narrative asked for during a pause is
+shown. Both answer "no" whenever no pause is on record. Coach asks are untouched by either.
+
 THE ASK CLOSE-OUT is not here: ``deploy/close_coach_asks_6395.py`` runs it once at the flip, so no Lambda that reads a
 brief also reaches the grader's writer (or its metric namespace).
 """
@@ -50,6 +56,50 @@ def repointed() -> bool:
     from common import outbound_trial as OT
 
     return OT.is_live(OT.NARRATIVE_CONSUMERS_REPOINTED)
+
+
+def reads_weekly_brief(day: str) -> bool:
+    """True when a week-bounded reader working on ``day`` reads the brief: after the stop, or while the narratives are
+    paused and until the first one after the pause (``narrative_cadence.standing_down``)."""
+    from coach import narrative_cadence
+
+    return repointed() or narrative_cadence.standing_down(day)
+
+
+def _written(row: dict):
+    """The instant a narrative row or a brief read was written; the start of its ``sk`` day when it carries no stamp."""
+    from common.pacific_time import anchor_day_key, parse_iso_utc
+
+    stamped = parse_iso_utc(row.get("created_at") or row.get("generated_at"))
+    return stamped or anchor_day_key(str(row.get("sk") or "").split("#")[1][:10], "coach")
+
+
+def stand_in(
+    table: Any,
+    coach_id: str,
+    narrative: Optional[dict],
+    *,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    gated: bool = False,
+) -> Optional[dict]:
+    """The coach's brief, as a read, when a pause has left ``narrative`` behind it; else None and ``narrative`` stands.
+
+    ``narrative`` is the newest row the caller would have used, or None. A narrative written after the last pause is
+    never replaced, and neither is one newer than the brief. ``[start, end]`` bounds both, as in ``newest``."""
+    from common.pacific_time import pacific_today
+
+    from coach import narrative_cadence
+
+    last = narrative_cadence.last_paused_day(min(end, pacific_today()) if end else pacific_today())
+    if last is None or (start and last < start):
+        return None
+    if narrative and str(narrative.get("sk") or "").split("#")[1][:10] > last:
+        return None
+    read = latest_read(table, coach_id, start=start, end=end, gated=gated)
+    if read is None or (narrative and _written(read) <= _written(narrative)):
+        return None
+    return read
 
 
 def week_start(day: str) -> str:

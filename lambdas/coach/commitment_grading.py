@@ -205,6 +205,7 @@ def evaluate(
     min_observations: int,
     expiry_multiplier: int,
     logger=None,
+    stood_down: Iterable[str] | None = (),
 ) -> dict:
     """Grade every due commitment against the data of ITS OWN window.
 
@@ -213,6 +214,12 @@ def evaluate(
     "current" side of the comparison at the close of the commitment window and the
     "prior" side at roughly the day the commitment was made — which is the question the
     ledger claims to answer. Grading a July promise on September data was never that.
+
+    `stood_down` (#6748) is the days no coach could follow up because the narratives were paused
+    (`stood_down_days`). A metric-less ask lapses for want of a coach's follow-up, so those days are not
+    part of its age: it stays open through a pause and resumes at the age it had. None means the record
+    of them could not be read, and then no ask lapses in this run. Every rule that reads the DATA
+    (kept / broken / ungradeable) keeps its own clock: a pause changes none of its evidence.
 
     Returns the stats dict the handler surfaces and the dead-man reads:
     kept/broken/unresolved/ungradeable/pending plus `due_checkable` (the alarm's
@@ -255,7 +262,9 @@ def evaluate(
         if not (metric and direction):
             # No machine check — the coach owns following up. Expire stale ones so they
             # don't accumulate as forever-open (unchanged #532 behaviour).
-            if expired:
+            paused_days = sum(1 for d in stood_down or () if created_dt.strftime("%Y-%m-%d") < d <= today_str)
+            lapsed = stood_down is not None and (today - created_dt).days - paused_days > window_days * expiry_multiplier
+            if lapsed:
                 update_status(c, STATUS_UNRESOLVED, "No machine-checkable action; window elapsed without coach follow-up.", today_str)
                 stats[STATUS_UNRESOLVED] += 1
                 stats["applied"][c.get("sk")] = STATUS_UNRESOLVED
@@ -415,6 +424,42 @@ def fetch_pending(table, coach_ids, with_phase_filter, decimal_to_float, logger)
     return out, corpus
 
 
+#: The tally row's own field for the days of `stood_down_days`; absent until the first pause. The public read
+#: picks its fields by name (`web.site_api_coach_ledger._commitment_block`), so this one is never served.
+STOOD_DOWN_FIELD = "stood_down_days"
+
+
+def stood_down_days(table, asks, today_str, logger) -> list | None:
+    """The days since the oldest of `asks` on which the coach narratives stood down (#6748), ascending.
+
+    The operating profile records only its LAST change, so a second change would erase an earlier pause and every
+    ask that lived through it would age by the whole pause at once. The grader therefore keeps its own record on the
+    rollup row it already writes daily: the days it has recorded, plus the days since that run, judged now.
+    Nothing is stored on an ask. With no pause on record the answer is [] and nothing is written.
+
+    The read is deliberately not phase-filtered: an ask is graded across phases (`fetch_pending`), and so is its age.
+    None when the record cannot be read: the caller then lets no ask lapse, rather than age one by a guess."""
+    from coach import narrative_cadence
+
+    created = [day for day in (_parse(a.get("created_date")) for a in asks or []) if day]
+    if not created:
+        return []
+    oldest = min(created)
+    try:
+        row = (table.get_item(Key={"pk": ROLLUP_PK, "sk": ROLLUP_SK}) or {}).get("Item") or {}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[#6748] the record of paused days could not be read — no ask lapses in this run: %s", e)
+        return None
+    days = {str(d) for d in row.get(STOOD_DOWN_FIELD) or []}
+    recorded_to = _parse(row.get("as_of"))
+    day = max(recorded_to + timedelta(days=1), oldest) if recorded_to else oldest
+    while day.strftime("%Y-%m-%d") <= today_str:
+        if narrative_cadence.standing_down(day.date()):
+            days.add(day.strftime("%Y-%m-%d"))
+        day += timedelta(days=1)
+    return sorted(d for d in days if d >= oldest.strftime("%Y-%m-%d"))
+
+
 def write_status(table, commitment, status, reason, today_str, algo_version, logger) -> None:
     """Stamp a commitment's follow-through outcome. Fail-soft per record."""
     import json
@@ -515,6 +560,11 @@ def write_tally(table, corpus, applied, today_str, logger) -> dict:
     PREVIOUS dated tally (or null), never a zero it did not measure."""
     payload = build_tally(corpus, applied)
     payload["as_of"] = today_str
+    still_open = [c for c in corpus or [] if c.get("status", "") == STATUS_PENDING and c.get("sk") not in (applied or {})]
+    stood_down = stood_down_days(table, still_open, today_str, logger)
+    if stood_down is None:  # a put would erase the record this run could not read; the previous tally stands
+        logger.warning("[#6748] commitment tally not written: it holds the record of paused days, which could not be read")
+        return payload
     try:
         from common.numeric import floats_to_decimal
         from experiment.phase_taxonomy import experiment_stamp_for  # #3900: COACH#commitments is tagger-blind
@@ -526,6 +576,7 @@ def write_tally(table, corpus, applied, today_str, logger) -> dict:
                 "sk": ROLLUP_SK,
                 "as_of": today_str,
                 **floats_to_decimal(payload),
+                **({STOOD_DOWN_FIELD: stood_down} if stood_down else {}),
             }
         )
         logger.info(

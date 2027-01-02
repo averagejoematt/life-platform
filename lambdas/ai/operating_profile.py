@@ -63,7 +63,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
 import boto3
@@ -359,6 +359,30 @@ def narrative_mode_in(state: State, day: Optional[str] = None) -> cat.NarrativeM
     return cat.NARRATIVE_MODES[_at(state.scheduled_narratives, day)]
 
 
+def _day_before(day: str) -> str:
+    parsed = parse_day_key(day)
+    return (parsed - timedelta(days=1)).isoformat() if parsed else ""
+
+
+def narrative_pauses_in(state: State) -> tuple:
+    """The spans of days on which no scheduled narrative is written, ascending: `(first_day, last_day)`,
+    `""` for a first day before the record begins and for a span still open. The days come from
+    the same history `narrative_mode_in` reads, so the two cannot disagree about a day."""
+    spans: list = []
+    entries = state.scheduled_narratives
+    for i, (since, value) in enumerate(entries):
+        if not cat.NARRATIVE_MODES[value].paused:
+            continue
+        last = _day_before(entries[i + 1][0]) if i + 1 < len(entries) else ""
+        if last and last < since:
+            continue  # replaced on the day it began: no day was spent in it
+        if spans and since and spans[-1][1] == _day_before(since):
+            spans[-1] = (spans[-1][0], last)  # one pause, whatever it was called on each side
+        else:
+            spans.append((since, last))
+    return tuple(spans)
+
+
 # ── The SSM read ────────────────────────────────────────────────────────────────────────
 _cache: dict[str, Any] = {"doc": None, "ts": 0.0, "reason": ""}
 _ssm = None
@@ -442,3 +466,8 @@ def narrative_mode(day: Any = None) -> cat.NarrativeMode:
     """The coach-narrative mode in force on `day` (today when omitted), as the cadence predicates read it."""
     now = datetime.now(timezone.utc)
     return narrative_mode_in(state(now), _day(day, now))
+
+
+def narrative_pauses() -> tuple:
+    """`narrative_pauses_in` for the state in force now."""
+    return narrative_pauses_in(state())

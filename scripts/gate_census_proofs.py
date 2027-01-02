@@ -6082,3 +6082,24 @@ STRUCTURAL_HAND_PROOFS["structural::test_core_profile_independence.py"] = {
     ),
     "proved_on": "2027-01-01",
 }
+
+# #6748 — a coach-narrative mode is reversible: no mode arms the one-way stop, and nothing deployed imports its close-out.
+STRUCTURAL_HAND_PROOFS["structural::test_operating_profile_never_retires.py"] = {
+    "gate_name": "test_operating_profile_never_retires.py",
+    "command": "python3 -m pytest tests/test_operating_profile_never_retires.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Two plants in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: M1 a function appended to "
+        "lambdas/emails/evening_nudge_lambda.py that lazily imports `close_coach_asks_6395`; M2 "
+        "`coach.narrative_stop.repointed` also answering True on a day the operating profile pauses."
+    ),
+    "observed": (
+        "2027-01-01, #6748 lane. BASELINE 2 passed. M1 1 failed, 1 passed (names ['lambdas/emails/evening_nudge_lambda.py']). "
+        "M2 1 failed, 1 passed (repointed() True under a paused mode). REVERTED 2 passed."
+    ),
+    "scope": (
+        "Static imports of the close-out in lambdas/ mcp/ scripts/, in any import form; the three predicates and the "
+        "close-out's own refusal under every mode, the scheduled master off and all AI off. NOT SEEN: an import through a "
+        "computed name, a subprocess call of the script, and deploy/, where the script itself lives."
+    ),
+    "proved_on": "2027-01-01",
+}

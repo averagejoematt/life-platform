@@ -696,6 +696,8 @@ def _digest(findings, semantic):
         lines.append(f"AI semantic read: {sc}")
         for issue in (semantic.get("issues") or [])[:5]:
             lines.append(f"   · {issue}")
+    for state in _narrative_pause().values():
+        lines += ["", f"⏸ coach narratives {state} (operating profile): only those still fresh were judged"]
     return "\n".join(lines)
 
 
@@ -736,7 +738,20 @@ def build_record(findings, semantic, digest, worst):
         "findings": [{"name": f.name, "status": f.status, "value": f.value, "detail": f.detail} for f in findings],
         "semantic": semantic,
         "digest": digest,
+        **_narrative_pause(),
     }
+
+
+def _narrative_pause() -> dict:
+    """#6748: ``{"coach_narratives": "paused since <day>"}`` while the narratives stand down, else ``{}``. The facts pass
+    keeps judging the last narratives until they leave the fresh floor; after that it has none to judge, and this says
+    why, so an "ok" over no coach narrative is never read as one over seven."""
+    today = _today()
+    if not narrative_cadence.standing_down(today):
+        return {}
+    if not narrative_cadence.paused(today):
+        return {"coach_narratives": f"resumed after {narrative_cadence.last_paused_day(today)}; the first is not written yet"}
+    return {"coach_narratives": f"paused since {narrative_cadence.paused_since(today) or 'an unrecorded day'}"}
 
 
 def _persist(record):

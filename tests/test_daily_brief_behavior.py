@@ -1530,6 +1530,23 @@ class TestHandlerDispatch:
         with pytest.raises(RuntimeError, match="no profile"):
             brief.lambda_handler({}, None)
 
+    def test_an_on_demand_narrative_run_writes_the_narratives_and_nothing_else_of_the_brief(self, handler_env, monkeypatch):
+        """#6748. Mutations: `_persist` without `not _on_demand` writes the public files; the shared lease key would make
+        the scheduled brief read as in flight; the send-ledger check would refuse the run on a day the brief went out."""
+        r = computed_row()
+        handler_env["table"].store[(r["pk"], r["sk"])] = r
+        monkeypatch.setattr(handler_env["budget_guard"], "current_tier", lambda: 0)
+        leases, ran = [], []
+        monkeypatch.setattr(brief, "acquire_daily_brief_lock", lambda key, *_a, **_k: leases.append(key) or True)
+        monkeypatch.setattr(brief.send_ledger, "already_sent", lambda *_a, **_k: pytest.fail("read the brief's send record"))
+        for name in ("sleep", "nutrition", "mind", "physical", "glucose", "labs", "explorer"):
+            monkeypatch.setattr(brief.ai_calls, f"call_{name}_coach_v2", lambda *_a, name=name: ran.append(name) or "text")
+        out = brief.lambda_handler({"narratives_on_demand": True}, None)
+        assert len(ran) == 7 and out["written"] == sorted(ran) and out["ensemble_digest"]
+        assert leases == [f"narratives-{YESTERDAY}"]
+        assert handler_env["ses"].sent == [] and handler_env["html"].calls == []
+        assert handler_env["public_stats"].calls == [] and handler_env["writers"].dashboard == []
+
     def test_the_regrade_branch_never_sends_mail(self, handler_env, monkeypatch):
         monkeypatch.setattr(brief, "compute_day_grade", lambda d, p: (80, "B", {}, {}))
         out = brief.lambda_handler({"regrade_dates": [YESTERDAY]}, None)

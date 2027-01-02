@@ -125,7 +125,7 @@ from web.site_api_coach_ledger import (  # noqa: F401 — re-export surface
     _current_cycle,
     _parallel_fetch,
 )
-from web.site_api_coach_narrative import _regeneration_paused  # noqa: F401 — re-export surface
+from web.site_api_coach_narrative import _paused_by_mode, _regeneration_paused  # noqa: F401 — re-export surface
 from web.site_api_coach_profile import _DISCLOSURE, _LEAD_FALLBACK, _reader_reason  # noqa: F401 — re-export surface
 from web.site_api_coach_stance import _stance_from_latest  # noqa: F401 — re-export surface
 

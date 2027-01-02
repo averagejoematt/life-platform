@@ -782,6 +782,8 @@ def _positions(table: Any, coach_ids: list) -> dict:
                     )
                 )
                 items = resp.get("Items") or []
+                brief = narrative_stop.stand_in(table, cid, items[0] if items else None)  # #6748
+                items = [brief] if brief else items
             if items:
                 text = audience_guard.public_blurb(items[0])  # the SAME blurb /api/coaching-dashboard serves
                 if text:

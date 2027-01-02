@@ -238,6 +238,10 @@ def lambda_handler(event: dict, context) -> dict:
     if narrative_cadence.retired(today):
         logger.info(f"narratives retired on {narrative_cadence.RETIRED_ON} — no dispute airs")
         return {"skipped": "narratives_retired", "retired_on": narrative_cadence.RETIRED_ON, "day": today}
+    # #6748: a reversible pause of the same narratives stops its input for the same reason, and says a different thing.
+    paused = narrative_cadence.skip_while_paused(today, logger, "inter-coach-dialogue")
+    if paused:
+        return paused
 
     # Tier gate: the dispute is a luxury — first thing paused (issue: tier-1).
     try:
