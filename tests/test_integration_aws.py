@@ -391,9 +391,9 @@ def _zoned_schedule_rows():
     tests_dir = os.path.dirname(os.path.abspath(__file__))
     if tests_dir not in sys.path:
         sys.path.insert(0, tests_dir)
-    from schedule_rows import rows
+    from schedule_rows import built_rows
 
-    return {k: r for k, r in rows().items() if r.get("timezone")}
+    return {k: r for k, r in built_rows().items() if r.get("timezone")}
 
 
 def _check_zoned_schedules(scheduler, zoned_rows):

@@ -374,6 +374,8 @@ AI_JOBS: tuple = (
 
 #: Schedule-table rows of a model-calling function whose own run makes no model call.
 SCHEDULE_ROWS_WITHOUT_MODEL_CALL: dict[str, str] = {
+    "life-platform-qa-smoke#MonitoringAuditMidday": "the report-only monitoring audit (#6747): the event's mode is taken before the smoke check's handler, and it only reads metrics",
+    "life-platform-qa-smoke#MonitoringAuditNight": "the report-only monitoring audit (#6747): the event's mode is taken before the smoke check's handler, and it only reads metrics",
     "wednesday-chronicle#OwnerWordsQuestionTuesday": "one fixed question by email (_send_tuesday_question)",
     "chronicle-approve": "the daily sweep holds a stale draft; only the owner's approval click indexes one",
     "telegram-coach-worker#TelegramEveningCheckin": "sends one fixed prompt and calls no model",

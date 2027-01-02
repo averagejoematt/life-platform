@@ -1,0 +1,3782 @@
+{
+ "audit_alarms": {
+  "monitoring-audit-critical-failed": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 96,
+   "period": 900,
+   "queries": [
+    {
+     "Expression": "FILL(new_critical, 0)",
+     "Id": "expr_1",
+     "Period": 900,
+     "ReturnData": true
+    },
+    {
+     "Id": "new_critical",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "NewCriticalFailCount",
+       "Namespace": "LifePlatform/MonitoringAudit"
+      },
+      "Period": 900,
+      "Stat": "Maximum"
+     },
+     "ReturnData": false
+    }
+   ],
+   "return_id": "expr_1",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "monitoring-audit-silent": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 25,
+   "evaluation_periods": 26,
+   "period": 3600,
+   "queries": [
+    {
+     "Expression": "FILL(completed, 0)",
+     "Id": "expr_1",
+     "Period": 3600,
+     "ReturnData": true
+    },
+    {
+     "Id": "completed",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "RunCompleted",
+       "Namespace": "LifePlatform/MonitoringAudit"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": false
+    }
+   ],
+   "return_id": "expr_1",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  }
+ },
+ "conditions": {
+  "ai-canary-blind": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "Blind",
+       "Namespace": "LifePlatform/AICanary"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ai-canary-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 4,
+   "evaluation_periods": 4,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "OverallAlarm",
+       "Namespace": "LifePlatform/AICanary"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "ai-canary-overall": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "OverallAlarm",
+       "Namespace": "LifePlatform/AICanary"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ai-dev-session-month-high": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 28800,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "DevSessionSpendMTD",
+       "Namespace": "LifePlatform/Budget"
+      },
+      "Period": 28800,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 48.0,
+   "treat_missing": "notBreaching"
+  },
+  "ai-tokens-daily-brief-runaway": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "LambdaFunction",
+         "Value": "daily-brief"
+        }
+       ],
+       "MetricName": "AnthropicOutputTokens",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 35000.0,
+   "treat_missing": "notBreaching"
+  },
+  "ai-tokens-platform-daily-total": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "AnthropicOutputTokens",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 834000.0,
+   "treat_missing": "notBreaching"
+  },
+  "board-verdict-silence-7d": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 604800,
+   "queries": [
+    {
+     "Expression": "FILL(generated, 0) - FILL(verdicts, 0)",
+     "Id": "expr_1",
+     "Period": 604800,
+     "ReturnData": true
+    },
+    {
+     "Id": "generated",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Endpoint",
+         "Value": "api_board_ask"
+        },
+        {
+         "Name": "LambdaFunction",
+         "Value": "life-platform-site-api-ai"
+        }
+       ],
+       "MetricName": "AnthropicOutputTokens",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 604800,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": false
+    },
+    {
+     "Id": "verdicts",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Surface",
+         "Value": "board_ask"
+        }
+       ],
+       "MetricName": "BoardQualityGateVerdict",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 604800,
+      "Stat": "Sum"
+     },
+     "ReturnData": false
+    }
+   ],
+   "return_id": "expr_1",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 5.0,
+   "treat_missing": "notBreaching"
+  },
+  "budget-tier-sustained-7d": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 21,
+   "evaluation_periods": 21,
+   "period": 28800,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "BudgetTier",
+       "Namespace": "LifePlatform/Budget"
+      },
+      "Period": 28800,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 2.0,
+   "treat_missing": "notBreaching"
+  },
+  "budget-tier-unreadable": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "BudgetTierUnreadable",
+       "Namespace": "LifePlatform/Budget"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "calibration-deadman": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Job",
+         "Value": "calibration"
+        }
+       ],
+       "MetricName": "CalibrationDeadman",
+       "Namespace": "LifePlatform/HevyRoutine"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "canary-no-invocations-1h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 4,
+   "evaluation_periods": 4,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-canary"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 2.0,
+   "treat_missing": "breaching"
+  },
+  "character-public-inputs-degraded": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CharacterPublicInputsDegraded",
+       "Namespace": "LifePlatform/Compute"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "chronicle-autopublish-held": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ChronicleAutopublishHeld",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "chronicle-status-write-failed": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ChronicleStatusWriteFailed",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "cloudtrail-delivery-stale": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CloudTrailDeliveryStale",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "coach-vision-no-invocations-7d": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 7,
+   "evaluation_periods": 7,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "coach-vision"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformCompute",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "coherence-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "OverallAlarm",
+       "Namespace": "LifePlatform/Coherence"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "coherence-overall": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "OverallAlarm",
+       "Namespace": "LifePlatform/Coherence"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "commitments-ungraded": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 7,
+   "evaluation_periods": 7,
+   "period": 86400,
+   "queries": [
+    {
+     "Expression": "IF(due > 0 AND graded < 1, 1, 0)",
+     "Id": "expr_1",
+     "Period": 86400,
+     "ReturnData": true
+    },
+    {
+     "Id": "due",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CommitmentsDueCheckable",
+       "Namespace": "LifePlatform/Predictions"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": false
+    },
+    {
+     "Id": "graded",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CommitmentsGraded",
+       "Namespace": "LifePlatform/Predictions"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": false
+    }
+   ],
+   "return_id": "expr_1",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "compute-outputs-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ComputeOutputsMissing",
+       "Namespace": "LifePlatform/Pipeline"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "compute-outputs-missing": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ComputeOutputsMissing",
+       "Namespace": "LifePlatform/Pipeline"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "compute-pipeline-stale": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "computed_metrics"
+        }
+       ],
+       "MetricName": "ComputePipelineStaleness",
+       "Namespace": "LifePlatform"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "compute-pipeline-stale-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "computed_metrics"
+        }
+       ],
+       "MetricName": "ComputePipelineStaleness",
+       "Namespace": "LifePlatform"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "cost-governor-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "BudgetTier",
+       "Namespace": "LifePlatform/Budget"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "cost-metric-drift-sustained": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 21,
+   "evaluation_periods": 21,
+   "period": 28800,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CostMetricDriftRatio",
+       "Namespace": "LifePlatform/Budget"
+      },
+      "Period": 28800,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.15,
+   "treat_missing": "notBreaching"
+  },
+  "daily-brief-duration-high": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "daily-brief"
+        }
+       ],
+       "MetricName": "Duration",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "p99"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 720000.0,
+   "treat_missing": "notBreaching"
+  },
+  "daily-brief-no-invocations-24h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "daily-brief"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "daily-debrief-no-invocations-24h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "daily-debrief"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "expert-gate-infra-hold": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ExpertGateInfraHold",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "field-notes-missing": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 7,
+   "evaluation_periods": 7,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Job",
+         "Value": "field_notes_generate"
+        }
+       ],
+       "MetricName": "FieldNotesOutcome",
+       "Namespace": "LifePlatform/FieldNotes"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformCompute",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "fitness-battery-missed": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Job",
+         "Value": "fitness_battery"
+        }
+       ],
+       "MetricName": "FitnessBatteryMissed",
+       "Namespace": "LifePlatform/HevyRoutine"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "freshness-checker-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-freshness-checker"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "freshness-interior-gap": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "InteriorGapCount",
+       "Namespace": "LifePlatform/Freshness"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "freshness-interior-gap-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "InteriorGapCount",
+       "Namespace": "LifePlatform/Freshness"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "freshness-sentinel-write-failed": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "FreshnessSentinelWriteFailed",
+       "Namespace": "LifePlatform/Freshness"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "grading-stalled": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "DaysSinceLastDecided",
+       "Namespace": "LifePlatform/Predictions"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 14.0,
+   "treat_missing": "breaching"
+  },
+  "hae-webhook-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "health-auto-export-webhook"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformIngestion",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "hae-webhook-no-invocations-24h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "health-auto-export-webhook"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "hevy-restamp-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "hevy-restamp"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "hevy-routine-cron-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "hevy-routine-cron"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "hevy-template-index-not-rebuilt-48h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "TemplateIndexRebuilt",
+       "Namespace": "LifePlatform/HevyRoutine"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformIngestion",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "ingest-auth-unhealthy-24h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 54000,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "IngestAuthHealthy",
+       "Namespace": "LifePlatform/OAuth"
+      },
+      "Period": 54000,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-auth-unhealthy-dropbox": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "dropbox"
+   },
+   "period": 10800,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "dropbox"
+        }
+       ],
+       "MetricName": "IngestAuthHealthy",
+       "Namespace": "LifePlatform/OAuth"
+      },
+      "Period": 10800,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-auth-unhealthy-habitify": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "habitify"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "habitify"
+        }
+       ],
+       "MetricName": "IngestAuthHealthy",
+       "Namespace": "LifePlatform/OAuth"
+      },
+      "Period": 86400,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-auth-unhealthy-notion": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "notion"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "notion"
+        }
+       ],
+       "MetricName": "IngestAuthHealthy",
+       "Namespace": "LifePlatform/OAuth"
+      },
+      "Period": 86400,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-auth-unhealthy-todoist": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "todoist"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "todoist"
+        }
+       ],
+       "MetricName": "IngestAuthHealthy",
+       "Namespace": "LifePlatform/OAuth"
+      },
+      "Period": 86400,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-auth-unhealthy-whoop": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "whoop"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "whoop"
+        }
+       ],
+       "MetricName": "IngestAuthHealthy",
+       "Namespace": "LifePlatform/OAuth"
+      },
+      "Period": 86400,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-consecutive-failures-eightsleep": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "eightsleep"
+   },
+   "period": 21600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "eightsleep"
+        }
+       ],
+       "MetricName": "ConsecutiveFailures",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 21600,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-consecutive-failures-hevy": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "hevy"
+   },
+   "period": 21600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "hevy"
+        }
+       ],
+       "MetricName": "ConsecutiveFailures",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 21600,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-consecutive-failures-strava": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "strava"
+   },
+   "period": 21600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "strava"
+        }
+       ],
+       "MetricName": "ConsecutiveFailures",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 21600,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-consecutive-failures-whoop": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "whoop"
+   },
+   "period": 21600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "whoop"
+        }
+       ],
+       "MetricName": "ConsecutiveFailures",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 21600,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-consecutive-failures-withings": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "withings"
+   },
+   "period": 21600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "withings"
+        }
+       ],
+       "MetricName": "ConsecutiveFailures",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 21600,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-liveness-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "UnhealthySourceCount",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "ingest-liveness-unhealthy": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "UnhealthySourceCount",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-reconciliation-hevy": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "hevy"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "hevy"
+        }
+       ],
+       "MetricName": "MissingActivityCount",
+       "Namespace": "LifePlatform/IngestReconciliation"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-reconciliation-hevy-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "pause": {
+    "source": "hevy"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "hevy"
+        }
+       ],
+       "MetricName": "MissingActivityCount",
+       "Namespace": "LifePlatform/IngestReconciliation"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "ingest-reconciliation-strava": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "strava"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "strava"
+        }
+       ],
+       "MetricName": "MissingActivityCount",
+       "Namespace": "LifePlatform/IngestReconciliation"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-reconciliation-strava-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "pause": {
+    "source": "strava"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "strava"
+        }
+       ],
+       "MetricName": "MissingActivityCount",
+       "Namespace": "LifePlatform/IngestReconciliation"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "ingest-reconciliation-whoop": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "pause": {
+    "source": "whoop"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "whoop"
+        }
+       ],
+       "MetricName": "MissingActivityCount",
+       "Namespace": "LifePlatform/IngestReconciliation"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingest-reconciliation-whoop-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "pause": {
+    "source": "whoop"
+   },
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Source",
+         "Value": "whoop"
+        }
+       ],
+       "MetricName": "MissingActivityCount",
+       "Namespace": "LifePlatform/IngestReconciliation"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "ingestion-error-coach-recommendation-writer": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "coach-recommendation-writer"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformCompute",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-inbound-auth-gate": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "inbound-auth-gate"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-insight-email-parser": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "insight-email-parser"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-og-image-generator": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "og-image-generator"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-pipeline-health-check": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "pipeline-health-check"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-reading-cover-pipeline": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "reading-cover-pipeline"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-reading-recall-sweep": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "reading-recall-sweep"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "ingestion-error-recap-card-generator": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "recap-card-generator"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "key-rotator-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-key-rotator"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-budget-tier-escalation": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "BudgetTier",
+       "Namespace": "LifePlatform/Budget"
+      },
+      "Period": 3600,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 2.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-canary-anthropic-failure": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CanaryAnthropicFail",
+       "Namespace": "LifePlatform/Canary"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-canary-mcp-failure": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CanaryMCPFail",
+       "Namespace": "LifePlatform/Canary"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-canary-subscribe-cleanup-failure": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CanarySubscribeCleanupFail",
+       "Namespace": "LifePlatform/Canary"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-canary-subscribe-residue": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "CanarySubscribeResidueFail",
+       "Namespace": "LifePlatform/Canary"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-chronicle-email-sender-kill-switch-skip": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "SubscriberSendSkippedByKillSwitchChronicleEmailSender",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-daily-brief-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "daily-brief"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-daily-brief-memory-high": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "DailyBriefMaxMemoryMB",
+       "Namespace": "LifePlatform/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 460.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-data-export-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-data-export"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-ddb-item-size-warning": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ItemSizeBytes",
+       "Namespace": "LifePlatform/DynamoDB"
+      },
+      "Period": 300,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 307200.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-ddb-throttled-requests": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Operation",
+         "Value": "PutItem"
+        },
+        {
+         "Name": "TableName",
+         "Value": "life-platform"
+        }
+       ],
+       "MetricName": "ThrottledRequests",
+       "Namespace": "AWS/DynamoDB"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-delete-user-data-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-delete-user-data"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-dlq-consumer-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-dlq-consumer"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-freshness-checker-not-emitting": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 93600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "StaleSourceCount",
+       "Namespace": "LifePlatform/Freshness"
+      },
+      "Period": 93600,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "life-platform-inbound-auth-gate-bypassed": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Expression": "parser - gate",
+     "Id": "expr_1",
+     "Period": 86400,
+     "ReturnData": true
+    },
+    {
+     "Id": "parser",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "insight-email-parser"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": false
+    },
+    {
+     "Id": "gate",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "inbound-auth-gate"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": false
+    }
+   ],
+   "return_id": "expr_1",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-ingestion-dlq-messages": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "QueueName",
+         "Value": "life-platform-ingestion-dlq"
+        }
+       ],
+       "MetricName": "ApproximateNumberOfMessagesVisible",
+       "Namespace": "AWS/SQS"
+      },
+      "Period": 300,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-insight-email-parser-parse-failure": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "InsightParseFailure",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-recursive-loop": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-mcp"
+        }
+       ],
+       "MetricName": "RecursiveInvocationsDropped",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-s3-bucket-size-high": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "BucketName",
+         "Value": "matthew-life-platform"
+        },
+        {
+         "Name": "StorageType",
+         "Value": "StandardStorage"
+        }
+       ],
+       "MetricName": "BucketSizeBytes",
+       "Namespace": "AWS/S3"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 91268055040.0,
+   "treat_missing": "notBreaching"
+  },
+  "life-platform-weekly-signal-kill-switch-skip": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "SubscriberSendSkippedByKillSwitchWeeklySignal",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-auth-failures": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "EventType",
+         "Value": "AuthFailure"
+        }
+       ],
+       "MetricName": "AuthFailures",
+       "Namespace": "LifePlatform/MCP"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 50.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-server-duration-high": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-mcp"
+        }
+       ],
+       "MetricName": "Duration",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "p99"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 240000.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-throttles": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 900,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-mcp"
+        }
+       ],
+       "MetricName": "Throttles",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 900,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 5.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-tool-duration-manage-hevy-routine": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "ToolName",
+         "Value": "manage_hevy_routine"
+        }
+       ],
+       "MetricName": "ToolDuration",
+       "Namespace": "LifePlatform/MCP"
+      },
+      "Period": 86400,
+      "Stat": "p90"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 45000.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-tool-duration-plan-next-session": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "ToolName",
+         "Value": "plan_next_session"
+        }
+       ],
+       "MetricName": "ToolDuration",
+       "Namespace": "LifePlatform/MCP"
+      },
+      "Period": 86400,
+      "Stat": "p90"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 45000.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-warmer-error": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-mcp-warmer"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "mcp-warmer-no-invocations-24h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-mcp-warmer"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "nightly-predraft-missing": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 24,
+   "evaluation_periods": 24,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Job",
+         "Value": "nightly_predraft"
+        }
+       ],
+       "MetricName": "PredraftOutcome",
+       "Namespace": "LifePlatform/HevyRoutine"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "panel-weekly-grade-missing": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 7,
+   "evaluation_periods": 7,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Job",
+         "Value": "panel_weekly_grade"
+        }
+       ],
+       "MetricName": "PanelGradeOutcome",
+       "Namespace": "LifePlatform/HevyRoutine"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "panelcast-autopublish-held": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "PanelcastAutopublishHeld",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "permanence-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-permanence"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "permanence-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ArchiveBuilt",
+       "Namespace": "LifePlatform/Permanence"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "prediction-gradable-share-low": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 3,
+   "evaluation_periods": 3,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "GradableShare",
+       "Namespace": "LifePlatform/Predictions"
+      },
+      "Period": 86400,
+      "Stat": "Minimum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 0.5,
+   "treat_missing": "notBreaching"
+  },
+  "predraft-not-committable": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Job",
+         "Value": "nightly_predraft"
+        }
+       ],
+       "MetricName": "PredraftNotCommittable",
+       "Namespace": "LifePlatform/HevyRoutine"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "prereg-overdue": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "PreRegisteredOverdue",
+       "Namespace": "LifePlatform/Predictions"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "qa-paused-by-budget": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "QAPausedByBudget",
+       "Namespace": "LifePlatform/QA"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "qa-smoke-failures": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "FailCount",
+       "Namespace": "LifePlatform/QaSmoke"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "qa-smoke-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "RunCompleted",
+       "Namespace": "LifePlatform/QaSmoke"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "qa-smoke-warnings": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "PersistentWarnCount",
+       "Namespace": "LifePlatform/QaSmoke"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "reader-call-accepted-spike": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ReaderCallAccepted",
+       "Namespace": "LifePlatform/SiteAPI"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 60.0,
+   "treat_missing": "notBreaching"
+  },
+  "recall-index-failed-chronicle-approve": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "RecallIndexFailedChronicleApprove",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "recall-index-failed-wednesday-chronicle": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "RecallIndexFailedWednesdayChronicle",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "recap-card-no-invocations-24h": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "recap-card-generator"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformOperational",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "sensor-self-test-stale": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "SensorSelfTestStale",
+       "Namespace": "LifePlatform/IngestLiveness"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "site-api-ai-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-site-api-ai"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "site-api-content-filter-fallback": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "ContentFilterFallback",
+       "Namespace": "LifePlatform/SiteAPI"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "site-api-invocation-spike": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 3,
+   "evaluation_periods": 3,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-site-api"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 400.0,
+   "treat_missing": "notBreaching"
+  },
+  "site-api-p95-latency-high": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-site-api"
+        }
+       ],
+       "MetricName": "Duration",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "p95"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 5000.0,
+   "treat_missing": "notBreaching"
+  },
+  "site-api-p95-latency-sustained": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 3,
+   "evaluation_periods": 3,
+   "period": 300,
+   "queries": [
+    {
+     "Expression": "IF(inv >= 10, p95, 0)",
+     "Id": "expr_1",
+     "Period": 300,
+     "ReturnData": true
+    },
+    {
+     "Id": "inv",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-site-api"
+        }
+       ],
+       "MetricName": "Invocations",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": false
+    },
+    {
+     "Id": "p95",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-site-api"
+        }
+       ],
+       "MetricName": "Duration",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "p95"
+     },
+     "ReturnData": false
+    }
+   ],
+   "return_id": "expr_1",
+   "stack": "LifePlatformServe",
+   "threshold": 5000.0,
+   "treat_missing": "notBreaching"
+  },
+  "site-api-throttles": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 900,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-site-api"
+        }
+       ],
+       "MetricName": "Throttles",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 900,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 5.0,
+   "treat_missing": "notBreaching"
+  },
+  "slo-ai-coaching-success": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "AnthropicAPIFailure",
+       "Namespace": "LifePlatform/AI"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "slo-mcp-availability": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "life-platform-mcp"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMcp",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "slo-source-freshness": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "StaleSourceCount",
+       "Namespace": "LifePlatform/Freshness"
+      },
+      "Period": 86400,
+      "Stat": "Maximum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "swallowed-permission-denial": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "SwallowedPermissionDenied",
+       "Namespace": "LifePlatform/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "telegram-coach-hold": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "TelegramCoachHold",
+       "Namespace": "LifePlatform/Telegram"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformMonitoring",
+   "threshold": 3.0,
+   "treat_missing": "notBreaching"
+  },
+  "telegram-event-sweep-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 2,
+   "evaluation_periods": 2,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "Coach",
+         "Value": "sweep"
+        }
+       ],
+       "MetricName": "EventSweepCompleted",
+       "Namespace": "LifePlatform/Telegram"
+      },
+      "Period": 86400,
+      "Stat": "SampleCount"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  },
+  "telegram-webhook-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 300,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "telegram-webhook"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 300,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "telegram-webhook-throttles": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 900,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "telegram-webhook"
+        }
+       ],
+       "MetricName": "Throttles",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 900,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 5.0,
+   "treat_missing": "notBreaching"
+  },
+  "telegram-worker-errors": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 3600,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "telegram-coach-worker"
+        }
+       ],
+       "MetricName": "Errors",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 3600,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 1.0,
+   "treat_missing": "notBreaching"
+  },
+  "telegram-worker-throttles": {
+   "comparison": "GreaterThanOrEqualToThreshold",
+   "datapoints_to_alarm": 1,
+   "evaluation_periods": 1,
+   "period": 900,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "Dimensions": [
+        {
+         "Name": "FunctionName",
+         "Value": "telegram-coach-worker"
+        }
+       ],
+       "MetricName": "Throttles",
+       "Namespace": "AWS/Lambda"
+      },
+      "Period": 900,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformServe",
+   "threshold": 5.0,
+   "treat_missing": "notBreaching"
+  },
+  "weekly-signal-delivery-heartbeat": {
+   "comparison": "LessThanThreshold",
+   "datapoints_to_alarm": 7,
+   "evaluation_periods": 7,
+   "period": 86400,
+   "queries": [
+    {
+     "Id": "m",
+     "MetricStat": {
+      "Metric": {
+       "MetricName": "WeeklySignalSent",
+       "Namespace": "LifePlatform/Email"
+      },
+      "Period": 86400,
+      "Stat": "Sum"
+     },
+     "ReturnData": true
+    }
+   ],
+   "return_id": "m",
+   "stack": "LifePlatformEmail",
+   "threshold": 1.0,
+   "treat_missing": "breaching"
+  }
+ },
+ "generated_by": "deploy/check_monitoring_profile.py --write (from the synthesized templates; do not hand-edit)",
+ "schema": "monitoring_audit_specs/1"
+}

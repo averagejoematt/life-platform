@@ -660,7 +660,7 @@ baseline in the same diff, so a new cost-bearing surface cannot appear silently.
 |---------|-------|----------|
 | ai_features | 31 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
 | alarms | 157 | this model's alarms plane (CDK AST) |
-| emf_namespaces | 34 | `deploy/emf_namespace_ledger.py::LEDGER` |
+| emf_namespaces | 35 | `deploy/emf_namespace_ledger.py::LEDGER` |
 | schedules | 99 | this model's schedules plane (CDK AST) |
 | secrets | 31 | `tests/test_secret_references.py::KNOWN_SECRETS` |
 

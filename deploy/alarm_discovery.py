@@ -15,11 +15,30 @@ _auto_discover_alarm_names · _auto_discover_composite_alarm_names. Full pattern
 """
 
 import ast
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
 _ALARM_CONSTRUCTOR_ATTRS = ("Alarm", "create_alarm")  # cloudwatch.Alarm(...) and metric.create_alarm(...)
+
+
+def _unbuilt_alarm_names(tree: ast.AST, context: dict | None = None) -> set[str]:
+    """The alarms a stack module declares behind a CDK context setting that is not on (#6747).
+
+    A module says so in a module-level literal, `ALARMS_BUILT_WHEN = {alarm name: {context key:
+    value}}` — a schedule row's `built_when`, for alarms. Until `cdk/cdk.json` carries the setting
+    the alarm is in no template, so an inventory of what CloudWatch should hold leaves it out.
+    Only a name listed there, in the module that declares it, is ever left out."""
+    declared: dict = {}
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "ALARMS_BUILT_WHEN" for t in node.targets):
+            declared = ast.literal_eval(node.value)
+    if not declared:
+        return set()
+    if context is None:
+        context = json.loads((ROOT / "cdk" / "cdk.json").read_text(encoding="utf-8")).get("context", {})
+    return {name for name, wanted in declared.items() if not wanted or any(context.get(key) != value for key, value in wanted.items())}
 
 
 def _is_alarm_constructor_call(node: ast.AST) -> bool:
@@ -291,7 +310,7 @@ def _auto_discover_alarm_count() -> int | None:
             except Exception:
                 continue
             parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-            total += _count_alarms_in_tree(tree, parents)
+            total += _count_alarms_in_tree(tree, parents) - len(_unbuilt_alarm_names(tree))
             stack_files_read += 1
         if stack_files_read < 5:
             return None
@@ -557,6 +576,7 @@ def _auto_discover_alarm_names_by_stack() -> dict | None:
             parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
             names: set[str] = set()
             _collect_alarm_names_from_tree(tree, parents, names)
+            names -= _unbuilt_alarm_names(tree)
             stack_files_read += 1
             total += len(names)
             if names:

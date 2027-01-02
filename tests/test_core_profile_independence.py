@@ -38,7 +38,7 @@ from ai import operating_profile_catalogue as cat  # noqa: E402
 READER_MODULE = "ai.operating_profile"
 PARAMETER_NAME = "life-platform/operating-profile"
 SWEPT = ("lambdas", "mcp", "scripts", "deploy", "qa", "cdk")
-_SKIP_DIRS = {"__pycache__", "node_modules", "cdk.out", ".venv", "_staging", "layer-build"}
+_SKIP_DIRS = {"__pycache__", "node_modules", "cdk.out", ".venv", "_staging", "_bundle_staging", "_mcp_staging", "layer-build"}
 
 #: The files that may read the parameter, beyond the handlers of catalogued jobs.
 READERS = frozenset(

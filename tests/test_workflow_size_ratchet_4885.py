@@ -44,6 +44,7 @@ WORKFLOW_SIZE_COUNTS: dict = {
     "pii-endpoint-sweep.yml": (119, 17),
     "panel-rubric-gate.yml": (82, 4),  # #5072: the panel rubric gate (new on the wave-2 PR; the owner's review of it is named there)
     "iam-gate-pr.yml": (60, 4),  # #5221: the additive-IAM gate at PR time (new on the followups-a integration PR)
+    "monitoring-profile.yml": (45, 2),  # #6747: the monitoring profile synth contract at PR time (new; both run lines call an entrypoint)
     "layer-pip-audit.yml": (84, 3),  # #5473: the layer-manifest pip-audit (weekly + PRs on the manifests)
     "pr-checks.yml": (414, 44),
     "raw-kms-readability.yml": (112, 15),

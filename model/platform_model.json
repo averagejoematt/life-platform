@@ -1161,7 +1161,7 @@
   "cost_surface": {
     "ai_features": 31,
     "alarms": 157,
-    "emf_namespaces": 34,
+    "emf_namespaces": 35,
     "schedules": 99,
     "secrets": 31
   },

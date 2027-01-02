@@ -22,6 +22,12 @@ def rows() -> dict:
     return _reader().load()
 
 
+def built_rows() -> dict:
+    """key -> row, only the schedules the app builds under cdk.json's own context (#6747)."""
+    reader = _reader()
+    return {key: row for key, row in reader.load().items() if reader.is_built(row)}
+
+
 def expr(key: str) -> str:
     """The expression for `key` (a function name, or '<function>#<ConstructId>')."""
     return _reader().entry(key)["expression"]

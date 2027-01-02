@@ -436,6 +436,26 @@
       "facing": "internal",
       "purpose": "Life Platform QA Smoke Test"
     },
+    "life-platform-qa-smoke#MonitoringAuditMidday": {
+      "function": "life-platform-qa-smoke",
+      "stack": "LifePlatformOperational",
+      "expression": "cron(45 11 * * ? *)",
+      "facing": "internal",
+      "purpose": "the consolidated monitoring audit, report-only, midday run (#6747)",
+      "built_when": {
+        "monitoring_audit": "shadow"
+      }
+    },
+    "life-platform-qa-smoke#MonitoringAuditNight": {
+      "function": "life-platform-qa-smoke",
+      "stack": "LifePlatformOperational",
+      "expression": "cron(45 23 * * ? *)",
+      "facing": "internal",
+      "purpose": "the consolidated monitoring audit, report-only, night run twelve hours after the midday one (#6747)",
+      "built_when": {
+        "monitoring_audit": "shadow"
+      }
+    },
     "life-platform-traffic-digest": {
       "function": "life-platform-traffic-digest",
       "stack": "LifePlatformOperational",

@@ -72,6 +72,9 @@ BRANCHES: dict[str, str] = {
     "hevy-backfill": "_derive_training_notes",
     "hevy-backfill#HevyReconciliation": "reconcile",
     "hevy-backfill#HevyTemplateIndexRebuild": "rebuild_template_index",
+    "life-platform-qa-smoke": "check_steps",
+    "life-platform-qa-smoke#MonitoringAuditMidday": "operational.monitoring_audit.run",  # #6747: report-only, no model call
+    "life-platform-qa-smoke#MonitoringAuditNight": "operational.monitoring_audit.run",
     "life-platform-mcp-warmer": "mcp.warmer.nightly_cache_warmer",
     "life-platform-mcp-warmer#NightlyPredraft": "mcp.nightly_predraft.lambda_entry",
     "life-platform-mcp-warmer#PanelWeeklyGrade": "mcp.panel_weekly_grade.lambda_entry",
@@ -162,6 +165,8 @@ def schedule_gaps(jobs, rows: dict, calling: dict, without_call: dict) -> list[s
 OTHER_DOORS: dict[str, tuple] = {
     "lambdas/emails/chronicle_approve_lambda.py": ("_handle",),  # the owner's click
     "lambdas/coach/coach_history_summarizer.py": ("_run_stance",),  # the weekly run's second call, and the event refresh
+    # the nightly judge again, as the handler re-binds it for a deploy's smoke check (`skip_ai`: no model call)
+    "lambdas/operational/qa_smoke_lambda.py": ("operational.qa_check_reader_truth.check_reader_truth",),
     "mcp_server.py": ("mcp.handler.handle_tools_call", "mcp.handler.handle_tools_list"),  # both read the tool registry
     "lambdas/ingestion/hevy_backfill_lambda.py": ("reextract_training_notes",),  # a repair run by hand
 }
