@@ -78,9 +78,11 @@ def test_off_and_lean_scale_the_standalone_sweeps():
     text = _wf_text("visual-qa.yml")
     assert re.search(r"if:.*!=\s*'off'", text), "visual-qa.yml: no step is conditioned off the dial's off state"
     assert "lean" in text and "reader_truth_flag" in text, "visual-qa.yml: lean must strip the paid/AI layers via computed flags"
-    # webkit weekly: only standard/full run the sweep
+    # webkit weekly: deterministic, so every level but off runs it (owner ruling 2027-01-01). Both the
+    # install and the sweep step carry the condition, and it names no level but off.
     wtext = _wf_text("webkit-mobile-qa.yml")
-    assert re.search(r"if:.*dial\.outputs\.level", wtext), "webkit-mobile-qa.yml: sweep not conditioned on the dial"
+    conditions = re.findall(r"^ +if: (.*dial\.outputs\.level.*)$", wtext, flags=re.M)
+    assert conditions == ["steps.dial.outputs.level != 'off'"] * 2, f"webkit-mobile-qa.yml: lean must keep the sweep, got {conditions}"
 
 
 # ── 2. the deploy gate can never be disabled by the dial ─────────────────────
